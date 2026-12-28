@@ -1,0 +1,150 @@
+export type TransactionType = 'expense' | 'income';
+
+export const EXPENSE_CATEGORIES = [
+  'Makanan & Minuman',
+  'Belanja Harian',
+  'Transportasi',
+  'Tagihan & Utilitas',
+  'Kesehatan',
+  'Hiburan',
+  'Pendidikan',
+  'Tempat Tinggal',
+  'Lainnya',
+] as const;
+
+export const INCOME_CATEGORIES = [
+  'Gaji & Usaha',
+  'Investasi & Bonus',
+  'Lainnya',
+] as const;
+
+export const ALL_CATEGORIES = [
+  'Makanan & Minuman',
+  'Belanja Harian',
+  'Transportasi',
+  'Tagihan & Utilitas',
+  'Kesehatan',
+  'Hiburan',
+  'Pendidikan',
+  'Tempat Tinggal',
+  'Gaji & Usaha',
+  'Investasi & Bonus',
+  'Lainnya',
+] as const;
+
+export type Category = (typeof ALL_CATEGORIES)[number];
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const PAYMENT_METHODS = [
+  'QRIS',
+  'Tunai',
+  'Transfer Bank',
+  'Kartu Debit',
+  'Kartu Kredit',
+  'E-Wallet',
+] as const;
+
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const DISTRICTS = [
+  'Jakarta Selatan',
+  'Jakarta Pusat',
+  'Jakarta Barat',
+  'Jakarta Timur',
+  'Jakarta Utara',
+  'Tangerang & BSD',
+  'Bekasi & Depok',
+  'Bandung',
+  'Surabaya',
+  'Online & Digital',
+  'Lainnya',
+] as const;
+
+export type District = (typeof DISTRICTS)[number];
+
+export type ReceiptSource = 'manual' | 'ocr' | 'import';
+
+export type GoalColor = 'teal' | 'sky' | 'amber' | 'rose' | 'slate';
+
+export interface TransactionItem {
+  id: string;
+  ownerId: string;
+  title: string;
+  merchant: string;
+  type: TransactionType;
+  amount: number;
+  category: Category;
+  paymentMethod: PaymentMethod;
+  location: string;
+  district: District;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  notes: string;
+  receiptSource: ReceiptSource;
+  itemsSummary: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface BudgetItem {
+  id: string;
+  ownerId: string;
+  category: ExpenseCategory;
+  limitAmount: number;
+  month: string; // YYYY-MM
+}
+
+export interface GoalItem {
+  id: string;
+  ownerId: string;
+  name: string;
+  targetAmount: number;
+  currentAmount: number;
+  deadline: string; // YYYY-MM-DD or ''
+  color: GoalColor;
+}
+
+export interface OcrLineItem {
+  name: string;
+  qty: number;
+  price: number;
+}
+
+export interface OcrReceiptResult {
+  merchant: string;
+  title: string;
+  location: string;
+  address: string;
+  district: District;
+  date: string;
+  time: string;
+  subtotal: number;
+  tax: number;
+  discount: number;
+  total: number;
+  paymentMethod: PaymentMethod;
+  category: ExpenseCategory;
+  items: OcrLineItem[];
+  rawText: string;
+  confidence: 'tinggi' | 'sedang' | 'rendah';
+}
+
+export type AppTab =
+  | 'overview'
+  | 'transactions'
+  | 'heatmap'
+  | 'ocr'
+  | 'budgets'
+  | 'reports';
+
+export type PeriodFilter = '1m' | '3m' | 'all';
+
+export const BLUEPRINT_LIMITS = {
+  titleMax: 120,
+  merchantMax: 100,
+  locationMax: 160,
+  notesMax: 500,
+  itemsSummaryMax: 600,
+  goalNameMax: 80,
+  amountMax: 100000000000,
+} as const;

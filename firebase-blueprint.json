@@ -1,0 +1,298 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account preferences and display metadata isolated per owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown inside the workspace.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "currency": {
+          "type": "string",
+          "description": "Primary currency code.",
+          "enum": ["IDR"]
+        },
+        "monthlyIncomeTarget": {
+          "type": "number",
+          "description": "Optional target monthly income in IDR."
+        },
+        "seededDemo": {
+          "type": "boolean",
+          "description": "Whether the user has explicitly imported sample transactions."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["ownerId", "displayName", "currency", "monthlyIncomeTarget", "seededDemo", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "A single income or expense financial record with optional location and OCR metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the transaction owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short human-readable description of the transaction.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "merchant": {
+          "type": "string",
+          "description": "Store, vendor, or counterparty name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "type": {
+          "type": "string",
+          "description": "Whether money flowed out or in.",
+          "enum": ["expense", "income"]
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive monetary amount in IDR."
+        },
+        "category": {
+          "type": "string",
+          "description": "Category label in Indonesian.",
+          "enum": [
+            "Makanan & Minuman",
+            "Belanja Harian",
+            "Transportasi",
+            "Tagihan & Utilitas",
+            "Kesehatan",
+            "Hiburan",
+            "Pendidikan",
+            "Tempat Tinggal",
+            "Gaji & Usaha",
+            "Investasi & Bonus",
+            "Lainnya"
+          ]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment channel used for the transaction.",
+          "enum": ["QRIS", "Tunai", "Transfer Bank", "Kartu Debit", "Kartu Kredit", "E-Wallet"]
+        },
+        "location": {
+          "type": "string",
+          "description": "Neighborhood, branch, or platform name.",
+          "maxLength": 160
+        },
+        "district": {
+          "type": "string",
+          "description": "Normalized geographic zone key for heatmap aggregation.",
+          "enum": [
+            "Jakarta Selatan",
+            "Jakarta Pusat",
+            "Jakarta Barat",
+            "Jakarta Timur",
+            "Jakarta Utara",
+            "Tangerang & BSD",
+            "Bekasi & Depok",
+            "Bandung",
+            "Surabaya",
+            "Online & Digital",
+            "Lainnya"
+          ]
+        },
+        "date": {
+          "type": "string",
+          "description": "Transaction calendar date in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "time": {
+          "type": "string",
+          "description": "Transaction time in HH:MM 24-hour format.",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^\\d{2}:\\d{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional user notes.",
+          "maxLength": 500
+        },
+        "receiptSource": {
+          "type": "string",
+          "description": "How this transaction was recorded.",
+          "enum": ["manual", "ocr", "import"]
+        },
+        "itemsSummary": {
+          "type": "string",
+          "description": "Compact text summary of scanned receipt line items.",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on latest update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "merchant",
+        "type",
+        "amount",
+        "category",
+        "paymentMethod",
+        "location",
+        "district",
+        "date",
+        "time",
+        "notes",
+        "receiptSource",
+        "itemsSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Monthly spending cap per expense category.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the budget owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Expense category governed by this budget.",
+          "enum": [
+            "Makanan & Minuman",
+            "Belanja Harian",
+            "Transportasi",
+            "Tagihan & Utilitas",
+            "Kesehatan",
+            "Hiburan",
+            "Pendidikan",
+            "Tempat Tinggal",
+            "Lainnya"
+          ]
+        },
+        "limitAmount": {
+          "type": "number",
+          "description": "Monthly budget ceiling in IDR."
+        },
+        "month": {
+          "type": "string",
+          "description": "Target month in YYYY-MM format.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on latest update."
+        }
+      },
+      "required": ["ownerId", "category", "limitAmount", "month", "createdAt", "updatedAt"]
+    },
+    "Goal": {
+      "title": "Goal",
+      "description": "Personal savings bucket or financial target.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the goal owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Savings goal name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "targetAmount": {
+          "type": "number",
+          "description": "Target savings amount in IDR."
+        },
+        "currentAmount": {
+          "type": "number",
+          "description": "Saved balance currently allocated in IDR."
+        },
+        "deadline": {
+          "type": "string",
+          "description": "Target completion date (YYYY-MM-DD or empty string).",
+          "maxLength": 10
+        },
+        "color": {
+          "type": "string",
+          "description": "Visual accent token for the savings bar.",
+          "enum": ["teal", "sky", "amber", "rose", "slate"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp on latest update."
+        }
+      },
+      "required": ["ownerId", "name", "targetAmount", "currentAmount", "deadline", "color", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated user preferences and metadata."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Owner-isolated financial transactions ledger."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "Owner-isolated monthly category budgets."
+    },
+    "/users/{userId}/goals/{goalId}": {
+      "schema": { "$ref": "#/entities/Goal" },
+      "description": "Owner-isolated savings goals."
+    }
+  }
+}
