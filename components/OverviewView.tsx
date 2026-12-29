@@ -144,7 +144,7 @@ export function OverviewView({
         <div className="pocket bg-pocket px-7 pt-8 pb-9 text-white sm:px-10 sm:pt-9 sm:pb-10">
           <div className="grid gap-7 lg:grid-cols-[1.25fr_2fr] lg:items-end lg:gap-10">
             <div>
-              <h2 className="text-sm font-medium tracking-normal text-white/85">Isi saku saat ini</h2>
+              <h2 className="text-sm font-medium tracking-normal text-white/85">Isi saku periode ini</h2>
               <p className="mt-1 text-[2rem] leading-tight font-extrabold tracking-tight tabular-nums sm:text-[2.75rem]">
                 {formatRupiah(summary.netBalance)}
               </p>
@@ -156,7 +156,7 @@ export function OverviewView({
                   {formatRupiah(summary.totalIncome)}
                 </dd>
                 <dd className="mt-0.5 text-xs text-white/85">
-                  dari {summary.transactionCount} transaksi
+                  dari {summary.transactionCount - summary.expenseCount} transaksi
                 </dd>
               </div>
               <div>
