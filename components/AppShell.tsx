@@ -2,23 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import {
-  BarChart3,
-  Cloud,
-  LayoutDashboard,
-  ListOrdered,
-  LogIn,
-  LogOut,
-  Map,
-  Menu,
-  Moon,
-  Plus,
-  RotateCcw,
-  ScanLine,
-  Sun,
-  Wallet,
-  X,
-} from 'lucide-react';
+import { LogIn, LogOut, Menu, Moon, Plus, RotateCcw, Sun, X } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
 import { useStore } from './StoreProvider';
 import { OverviewView } from './OverviewView';
@@ -28,27 +12,58 @@ import { OcrScannerView } from './OcrScannerView';
 import { BudgetsView } from './BudgetsView';
 import { ReportsView } from './ReportsView';
 import { TransactionModal } from './TransactionModal';
-import { IconButton, PocketMark, Segmented, btnPrimary, btnSecondary } from './ui';
+import { Doodles, LogoMark, Mascot, type MascotPose } from './Mascot';
+import { IconButton, Segmented, btnPrimary, btnSecondary, linkButton } from './ui';
 import { filterByPeriod } from '@/lib/finance-utils';
 import type { AppTab, PeriodFilter, TransactionItem } from '@/lib/types';
 
-const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'Ringkasan', shortLabel: 'Ringkasan', icon: LayoutDashboard },
-  { id: 'transactions', label: 'Transaksi', shortLabel: 'Transaksi', icon: ListOrdered },
-  { id: 'heatmap', label: 'Peta Pengeluaran', shortLabel: 'Peta', icon: Map },
-  { id: 'ocr', label: 'Pindai Struk', shortLabel: 'Struk', icon: ScanLine },
-  { id: 'budgets', label: 'Anggaran', shortLabel: 'Anggaran', icon: Wallet },
-  { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: BarChart3 },
+const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; emoji: string }[] = [
+  { id: 'overview', label: 'Ringkasan', shortLabel: 'Ringkasan', emoji: '🏠' },
+  { id: 'transactions', label: 'Transaksi', shortLabel: 'Transaksi', emoji: '📝' },
+  { id: 'heatmap', label: 'Peta Pengeluaran', shortLabel: 'Peta', emoji: '🗺️' },
+  { id: 'ocr', label: 'Pindai Struk', shortLabel: 'Struk', emoji: '📸' },
+  { id: 'budgets', label: 'Anggaran', shortLabel: 'Anggaran', emoji: '🎯' },
+  { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', emoji: '📊' },
 ];
 
-const PAGE_TITLES: Record<AppTab, string> = {
-  overview: 'Ringkasan Keuangan',
-  transactions: 'Catatan Transaksi',
-  heatmap: 'Peta Pengeluaran',
-  ocr: 'Pindai Struk Otomatis',
-  budgets: 'Anggaran & Kantong Tabungan',
-  reports: 'Laporan Keuangan',
+const PAGES: Record<AppTab, { title: string; subtitle: string; pose?: MascotPose }> = {
+  // Ringkasan memakai kapibara di kartu saldonya sendiri
+  overview: { title: 'Ringkasan Keuangan', subtitle: 'Kondisi saku Anda dalam sekali lihat.' },
+  transactions: {
+    title: 'Catatan Transaksi',
+    subtitle: 'Semua uang masuk dan keluar, tercatat rapi.',
+    pose: 'write',
+  },
+  heatmap: {
+    title: 'Peta Pengeluaran',
+    subtitle: 'Lihat di mana dan kapan uang paling banyak keluar.',
+    pose: 'search',
+  },
+  ocr: {
+    title: 'Pindai Struk Otomatis',
+    subtitle: 'Foto struknya, isinya langsung jadi catatan.',
+    pose: 'receipt',
+  },
+  budgets: {
+    title: 'Anggaran & Kantong Tabungan',
+    subtitle: 'Jaga batas belanja sambil mengisi tabungan.',
+    pose: 'piggy',
+  },
+  reports: {
+    title: 'Laporan Keuangan',
+    subtitle: 'Pantau ke mana saja uang Anda mengalir.',
+    pose: 'thumb',
+  },
 };
+
+function Wordmark({ className = '' }: { className?: string }) {
+  return (
+    <span className={`font-display leading-none font-semibold whitespace-nowrap ${className}`}>
+      <span className="text-[#fbeecb]">Cuan</span>
+      <span className="text-[#a9cfb0]">Chill</span>
+    </span>
+  );
+}
 
 export function AppShell() {
   const { user, authReady, authError, signingIn, signInWithGoogle, logOut, clearAuthError } =
@@ -152,119 +167,130 @@ export function AppShell() {
     showToast('Transaksi dihapus.');
   };
 
+  const page = PAGES[activeTab];
+  const userName = user?.displayName || user?.email || 'Pengguna';
+  const handleResetDemo = () => {
+    resetLocalDemo();
+    showToast('Data contoh lokal dikembalikan.');
+  };
+
   const isCloudEmpty = mode === 'cloud' && !loading && transactions.length === 0;
 
   return (
-    <div className="min-h-screen flex bg-canvas text-ink">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-[248px] lg:shrink-0 lg:flex-col border-r border-line bg-surface sticky top-0 h-screen">
-        <div className="h-16 px-6 flex items-center">
+    <div className="relative isolate min-h-screen bg-canvas text-ink">
+      <Doodles />
+
+      {/* Papan logo dan navigasi (desktop) */}
+      <header className="sticky top-0 z-30 hidden bg-canvas/95 px-8 pt-5 pb-3 lg:block">
+        <div className="mx-auto flex max-w-[1240px] items-center">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight text-ink whitespace-nowrap"
+            aria-label="CuanChill, ke Ringkasan"
+            className="relative z-10 flex h-[84px] shrink-0 items-center gap-3 rounded-2xl border-2 border-brand-strong bg-brand px-4 shadow-card"
           >
-            <PocketMark />
-            SakuJelas
+            <LogoMark className="h-14 w-14 xl:h-16 xl:w-16" />
+            <span className="hidden text-left xl:block">
+              <Wordmark className="text-[28px]" />
+              <span className="mt-1 block text-[13px] text-white/90">Catat Santai, Kantong Aman</span>
+            </span>
           </button>
+
+          <div className="-ml-1 flex h-[68px] min-w-0 flex-1 items-center gap-3 rounded-r-2xl border-2 border-edge bg-surface pr-3.5 pl-4 shadow-card">
+            <nav aria-label="Navigasi utama" className="flex flex-1 items-center gap-0.5 xl:gap-1">
+              {NAV_ITEMS.map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 font-display text-[15px] whitespace-nowrap transition-colors ${
+                      active
+                        ? 'border-sage-edge bg-sage font-medium text-on-tint shadow-btn'
+                        : 'border-transparent text-ink hover:bg-sunken'
+                    }`}
+                  >
+                    <span aria-hidden="true" className="hidden text-lg leading-none xl:inline">
+                      {item.emoji}
+                    </span>
+                    {item.shortLabel}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <button type="button" onClick={handleOpenAdd} className={`${btnPrimary} px-3 py-1.5`}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Catat
+            </button>
+
+            <div className="flex items-center gap-1 border-l-2 border-line pl-2">
+              <IconButton
+                aria-label={darkMode ? 'Mode terang' : 'Mode gelap'}
+                title={darkMode ? 'Mode terang' : 'Mode gelap'}
+                onClick={toggleTheme}
+              >
+                {darkMode ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+              </IconButton>
+              {authReady && user ? (
+                <>
+                  <span
+                    title={userName}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-cta-edge bg-cta font-display font-medium text-on-tint"
+                  >
+                    <span className="sr-only">Masuk sebagai {userName}</span>
+                    <span aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span>
+                  </span>
+                  <IconButton
+                    aria-label="Keluar dari akun"
+                    title="Keluar dari akun"
+                    onClick={() => void logOut()}
+                  >
+                    <LogOut className="h-[18px] w-[18px]" />
+                  </IconButton>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void signInWithGoogle()}
+                  title="Masuk dengan Google"
+                  className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 font-display text-[15px] whitespace-nowrap text-ink hover:bg-sunken disabled:opacity-60"
+                >
+                  <LogIn className="h-4 w-4" aria-hidden="true" />
+                  {signingIn ? 'Sebentar...' : 'Masuk'}
+                </button>
+              )}
+            </div>
+          </div>
         </div>
+      </header>
 
-        <nav
-          aria-label="Navigasi utama"
-          className="flex-1 p-4 space-y-1 overflow-y-auto"
-        >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-brand-soft text-brand-ink font-semibold'
-                    : 'text-ink-2 hover:bg-sunken-strong hover:text-ink'
-                }`}
-              >
-                <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Account & Storage Footer */}
-        <div className="p-4 border-t border-line space-y-3">
-          {authReady && user ? (
-            <div className="space-y-2.5">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-brand-soft text-brand-ink flex items-center justify-center text-xs font-semibold shrink-0">
-                  {(user.displayName || user.email || 'U').slice(0, 1).toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-ink truncate">
-                    {user.displayName || 'Pengguna'}
-                  </p>
-                  <p className="text-xs text-ink-3 truncate flex items-center gap-1">
-                    <Cloud className="w-3 h-3 shrink-0" />
-                    Tersinkron
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void logOut()}
-                className={`${btnSecondary} w-full`}
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Keluar
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              <div className="space-y-0.5">
-                <p className="text-xs font-semibold text-ink">
-                  Mode demo
-                </p>
-                <p className="text-xs text-ink-3 leading-snug">
-                  Masuk agar catatan tersimpan di akun Anda.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={signingIn}
-                onClick={() => void signInWithGoogle()}
-                className={`${btnSecondary} w-full px-3`}
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                {signingIn ? 'Menghubungkan...' : 'Masuk dengan Google'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  resetLocalDemo();
-                  showToast('Data contoh lokal dikembalikan.');
-                }}
-                className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-ink-3 hover:text-ink"
-              >
-                <RotateCcw className="w-3 h-3" />
-                Kembalikan data contoh
-              </button>
-            </div>
-          )}
-
+      {/* Bilah atas ponsel */}
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b-2 border-brand-strong bg-brand px-4 text-white sm:px-6 lg:hidden">
+        <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={toggleTheme}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-ink-2 hover:bg-sunken-strong transition-colors"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Buka menu navigasi"
+            className="-ml-2 rounded-lg p-2 hover:bg-white/15"
           >
-            <span>{darkMode ? 'Mode terang' : 'Mode gelap'}</span>
-            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            <Menu className="h-5 w-5" />
           </button>
+          <LogoMark className="h-11 w-11 shrink-0" />
+          <Wordmark className="ml-1 text-xl" />
         </div>
-      </aside>
+        <button
+          type="button"
+          onClick={handleOpenAdd}
+          className={`${btnPrimary} px-3 py-1.5 shadow-none`}
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Catat
+        </button>
+      </header>
 
       {/* Mobile Drawer */}
       <AnimatePresence>
@@ -282,12 +308,12 @@ export function AppShell() {
               animate={{ x: 0 }}
               exit={{ x: -260 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-[260px] max-w-[82vw] bg-surface h-full flex flex-col border-r border-line p-4"
+              className="relative z-10 w-[260px] max-w-[82vw] bg-surface h-full flex flex-col border-r-2 border-edge p-4"
             >
               <div className="flex items-center justify-between pb-4 border-b border-line">
-                <span className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
-                  <PocketMark />
-                  SakuJelas
+                <span className="flex items-center gap-2.5 rounded-xl border-2 border-brand-strong bg-brand py-1.5 pr-3.5 pl-2">
+                  <LogoMark className="h-9 w-9" />
+                  <Wordmark className="text-lg" />
                 </span>
                 <button
                   type="button"
@@ -300,7 +326,6 @@ export function AppShell() {
               </div>
               <nav className="flex-1 py-4 space-y-1">
                 {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
                   const active = activeTab === item.id;
                   return (
                     <button
@@ -311,13 +336,15 @@ export function AppShell() {
                         setMobileMenuOpen(false);
                       }}
                       aria-current={active ? 'page' : undefined}
-                      className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium ${
+                      className={`w-full flex items-center gap-3 rounded-xl border-2 px-3.5 py-2 font-display text-base ${
                         active
-                          ? 'bg-brand-soft text-brand-ink font-semibold'
-                          : 'text-ink-2'
+                          ? 'border-sage-edge bg-sage text-on-tint'
+                          : 'border-transparent text-ink'
                       }`}
                     >
-                      <Icon className="w-4 h-4" />
+                      <span aria-hidden="true" className="text-lg leading-none">
+                        {item.emoji}
+                      </span>
                       {item.label}
                     </button>
                   );
@@ -352,7 +379,7 @@ export function AppShell() {
                 <button
                   type="button"
                   onClick={toggleTheme}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-ink-2"
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm text-ink-2"
                 >
                   <span>{darkMode ? 'Mode terang' : 'Mode gelap'}</span>
                   {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -363,43 +390,13 @@ export function AppShell() {
         )}
       </AnimatePresence>
 
-      {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean single-row Top Bar (height 64px) */}
-        <header className="h-16 sticky top-0 z-30 bg-surface border-b border-line px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Buka menu navigasi"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-ink-2 hover:bg-sunken-strong"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <h1 className="text-lg sm:text-xl font-bold text-ink truncate">
-              {PAGE_TITLES[activeTab]}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleOpenAdd}
-              className={btnPrimary}
-            >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">Catat transaksi</span>
-              <span className="sm:hidden">Catat</span>
-            </button>
-          </div>
-        </header>
-
+      <div className="mx-auto max-w-[1304px]">
         {/* Notifications / Errors */}
         {(authError || syncError) && (
           <div className="px-4 sm:px-6 lg:px-8 pt-4">
             <div
               role="alert"
-              className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-warn-soft border border-warn/30 text-xs sm:text-sm text-warn"
+              className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-warn-soft border-2 border-warn/40 text-sm text-warn"
             >
               <span>{authError || syncError}</span>
               <button
@@ -417,38 +414,61 @@ export function AppShell() {
           </div>
         )}
 
-        {/* Workspace Toolbar (Period filter kept below header per design rule) */}
-        {(activeTab === 'overview' ||
-          activeTab === 'transactions' ||
-          activeTab === 'heatmap' ||
-          activeTab === 'reports') && (
-          <div className="px-4 sm:px-6 lg:px-8 pt-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-ink-3">
-              {mode === 'cloud'
-                ? 'Tersimpan di akun Anda'
-                : 'Data contoh, tersimpan di perangkat ini'}
-            </p>
-            <Segmented
-              label="Filter rentang waktu"
-              value={period}
-              onChange={setPeriod}
-              options={[
-                { id: '1m', label: '30 hari' },
-                { id: '3m', label: '3 bulan' },
-                { id: 'all', label: 'Semua' },
-              ]}
-            />
+        {/* Judul halaman dan filter periode */}
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 px-4 pt-5 sm:px-6 lg:px-8 lg:pt-4">
+          <div className="flex min-w-0 items-end gap-4">
+            <div className="min-w-0 pb-1">
+              <h1 className="text-[26px] leading-tight font-semibold text-balance text-ink sm:text-[32px]">
+                {page.title}
+              </h1>
+              <p className="mt-0.5 text-[15px] text-ink-2 sm:text-base">{page.subtitle}</p>
+            </div>
+            {page.pose && (
+              <Mascot pose={page.pose} className="no-print -mb-1 hidden h-22 shrink-0 min-[420px]:block" />
+            )}
           </div>
-        )}
+
+          <div className="no-print flex flex-col gap-2 sm:items-end">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3">
+              {mode === 'cloud' ? (
+                'Tersimpan di akun Anda'
+              ) : (
+                <>
+                  Data contoh, tersimpan di perangkat ini
+                  <button type="button" onClick={handleResetDemo} className={linkButton}>
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Kembalikan
+                    <span className="sr-only">data contoh</span>
+                  </button>
+                </>
+              )}
+            </p>
+            {(activeTab === 'overview' ||
+              activeTab === 'transactions' ||
+              activeTab === 'heatmap' ||
+              activeTab === 'reports') && (
+              <Segmented
+                label="Filter rentang waktu"
+                value={period}
+                onChange={setPeriod}
+                options={[
+                  { id: '1m', label: '30 hari' },
+                  { id: '3m', label: '3 bulan' },
+                  { id: 'all', label: 'Semua' },
+                ]}
+              />
+            )}
+          </div>
+        </div>
 
         {/* Active View Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-28 lg:pb-8 max-w-[1360px] w-full mx-auto">
+        <main className="px-4 pt-5 pb-28 sm:px-6 lg:px-8 lg:pb-12">
           {loading ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {[1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
-                  className="h-28 rounded-2xl bg-sunken-strong animate-pulse"
+                  className="h-28 rounded-2xl border-2 border-line bg-sunken-strong animate-pulse"
                 />
               ))}
             </div>
@@ -523,10 +543,9 @@ export function AppShell() {
       {/* Compact Mobile Bottom Nav (height 56px, well under 15% of 844px mobile viewport) */}
       <nav
         aria-label="Navigasi cepat bawah"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface border-t-2 border-edge grid grid-cols-5 pb-[env(safe-area-inset-bottom)]"
       >
         {NAV_ITEMS.slice(0, 5).map((item) => {
-          const Icon = item.icon;
           const active = activeTab === item.id;
           return (
             <button
@@ -534,13 +553,18 @@ export function AppShell() {
               type="button"
               onClick={() => setActiveTab(item.id)}
               aria-current={active ? 'page' : undefined}
-              className={`h-16 flex flex-col items-center justify-center gap-1 text-xs font-medium ${
-                active
-                  ? 'text-brand-ink'
-                  : 'text-ink-3'
+              className={`h-16 flex flex-col items-center justify-center gap-0.5 font-display text-xs ${
+                active ? 'font-medium text-ink' : 'text-ink-3'
               }`}
             >
-              <Icon className="w-5 h-5" aria-hidden="true" />
+              <span
+                aria-hidden="true"
+                className={`rounded-full border-2 px-3 py-0.5 text-lg leading-tight ${
+                  active ? 'border-sage-edge bg-sage' : 'border-transparent'
+                }`}
+              >
+                {item.emoji}
+              </span>
               <span className="truncate max-w-full px-1">{item.shortLabel}</span>
             </button>
           );
@@ -566,7 +590,7 @@ export function AppShell() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
             role="status"
-            className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-ink text-canvas text-sm font-medium shadow-lg"
+            className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl border-2 border-brand-strong bg-brand text-white font-display text-[15px] shadow-card"
           >
             {toast}
           </motion.div>

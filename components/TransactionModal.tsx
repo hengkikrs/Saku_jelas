@@ -177,12 +177,12 @@ function TransactionModalInner({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl"
+            className="relative z-10 w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl border-2 border-edge"
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-line sticky top-0 bg-surface z-10">
               <h2
                 id="tx-modal-title"
-                className="text-lg font-bold text-ink"
+                className="text-xl font-semibold text-ink"
               >
                 {editing ? 'Ubah transaksi' : 'Catat transaksi'}
               </h2>
@@ -196,7 +196,7 @@ function TransactionModalInner({
                 label="Jenis transaksi"
                 value={type}
                 onChange={handleTypeChange}
-                className="w-full"
+                className="w-full *:flex-1"
                 options={[
                   { id: 'expense', label: 'Pengeluaran' },
                   { id: 'income', label: 'Pemasukan' },
@@ -206,7 +206,7 @@ function TransactionModalInner({
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-out-soft border border-out/30 text-sm text-out"
+                  className="p-3 rounded-lg bg-out-soft border-2 border-out/30 text-sm text-out"
                 >
                   {error}
                 </div>
@@ -219,7 +219,7 @@ function TransactionModalInner({
                 >
                   Nominal
                 </label>
-                <div className="flex items-baseline gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 focus-within:border-brand-ink focus-within:ring-2 focus-within:ring-brand-ink/30">
+                <div className="flex items-baseline gap-2 rounded-xl border-2 border-line-strong bg-surface px-4 py-2 focus-within:border-brand-ink focus-within:ring-2 focus-within:ring-brand-ink/30">
                   <span className="text-xl font-bold text-ink-3">Rp</span>
                   <input
                     id="tx-amount"
@@ -229,7 +229,7 @@ function TransactionModalInner({
                     value={amount ? Number(amount).toLocaleString('id-ID') : ''}
                     onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))}
                     placeholder="0"
-                    className="w-full min-w-0 bg-transparent text-3xl font-extrabold tracking-tight text-ink tabular-nums placeholder:text-ink-3/60 focus:outline-none"
+                    className="w-full min-w-0 bg-transparent font-display text-3xl font-semibold text-ink placeholder:text-ink-3/60 focus:outline-none"
                     required
                   />
                 </div>

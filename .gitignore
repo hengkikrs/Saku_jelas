@@ -1,7 +1,11 @@
 node_modules/
 .next/
 coverage/
+out/
+dist/
+.wrangler/
 .DS_Store
 *.log
 .env*
 !.env.example
+*.tsbuildinfo

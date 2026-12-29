@@ -16,6 +16,7 @@ import {
 import type { District, TransactionItem } from '@/lib/types';
 import {
   Card,
+  Emoji,
   HeatLegend,
   SectionHeading,
   Segmented,
@@ -150,7 +151,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
     <div className="space-y-6">
       {/* Summary Insights Strip */}
       <Card className="p-0 sm:p-0">
-        <dl className="grid divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
+        <dl className="grid divide-y-2 divide-line md:grid-cols-3 md:divide-x-2 md:divide-y-0">
           {[
             {
               label: 'Wilayah teratas',
@@ -178,7 +179,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
           ].map((item) => (
             <div key={item.label} className="min-w-0 px-5 py-4 sm:px-6 sm:py-5">
               <dt className="text-sm text-ink-3">{item.label}</dt>
-              <dd className="mt-0.5 truncate text-lg font-bold text-ink">
+              <dd className="mt-0.5 truncate font-display text-lg font-medium text-ink">
                 {item.value ?? 'Belum ada data'}
               </dd>
               <dd className="text-sm text-ink-3 tabular-nums">{item.note}</dd>
@@ -190,7 +191,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
       {/* Main Heatmap Panel */}
       <Card className="space-y-5">
         <SectionHeading
-          title="Sebaran pengeluaran"
+          title={<>Sebaran pengeluaran<Emoji>🗺️</Emoji></>}
           description="Pilih area, tanggal, atau jam untuk melihat transaksinya di bawah."
           action={
             <Segmented
@@ -210,7 +211,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
         {/* Mode 1: Spatial Map + Ranked District Heat List */}
         {mode === 'location' && (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
-            <div className="xl:col-span-7 rounded-xl border border-line bg-sunken p-4 flex flex-col">
+            <div className="xl:col-span-7 rounded-xl border-2 border-line-strong bg-sunken/60 p-4 flex flex-col">
               <div className="mb-2 flex justify-end">
                 <HeatLegend />
               </div>
@@ -380,7 +381,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                         </span>
                         <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-sunken-strong">
                           <span
-                            className="block h-full rounded-full bg-brand"
+                            className="block h-full rounded-full bg-(--heat-3)"
                             style={{ width: `${Math.max(1, Math.round(d.intensity * 100))}%` }}
                           />
                         </span>
@@ -421,7 +422,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                             }}
                             title={`${formatDateId(day.date, 'long')} — ${formatRupiah(day.amount)} (${day.count} transaksi)`}
                             aria-label={`${formatDateId(day.date, 'long')}, pengeluaran ${formatRupiah(day.amount)}, ${day.count} transaksi`}
-                            className={`w-full h-10 rounded-md text-xs tabular-nums flex items-center justify-center heat-${day.level} ${active ? 'ring-3 ring-stitch' : ''}`}
+                            className={`w-full h-10 rounded-md text-xs tabular-nums flex items-center justify-center heat-${day.level} ${active ? 'ring-3 ring-brand-ink' : ''}`}
                           >
                             {day.date.slice(8, 10)}
                           </button>
@@ -478,7 +479,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                         title={`${dayLabel} ${b.label}: ${formatRupiah(cell.amount)} (${cell.count}x)`}
                         className={`h-14 rounded-lg p-1.5 flex flex-col items-center justify-center text-center ${heatClass(
                           cell.intensity
-                        )} ${active ? 'ring-3 ring-stitch' : ''}`}
+                        )} ${active ? 'ring-3 ring-brand-ink' : ''}`}
                       >
                         <span className="text-xs font-semibold tabular-nums leading-tight">
                           {cell.amount > 0 ? formatRupiah(cell.amount, true).replace('Rp ', '') : '0'}
@@ -552,7 +553,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                               }}
                               className={`w-full h-11 rounded-lg tabular-nums flex items-center justify-center ${heatClass(
                                 cell.intensity
-                              )} ${active ? 'ring-3 ring-stitch' : ''}`}
+                              )} ${active ? 'ring-3 ring-brand-ink' : ''}`}
                             >
                               {cell.amount > 0
                                 ? formatRupiah(cell.amount, true).replace('Rp ', '')
@@ -601,7 +602,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                   }}
                   className={`p-3.5 rounded-xl text-left ${heatClass(
                     m.intensity
-                  )} ${active ? 'ring-3 ring-stitch' : ''}`}
+                  )} ${active ? 'ring-3 ring-brand-ink' : ''}`}
                 >
                   <p className="text-xs font-semibold truncate">{m.merchant}</p>
                   <p className="text-sm font-semibold tabular-nums mt-2">

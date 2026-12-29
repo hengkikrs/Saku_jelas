@@ -1,5 +1,5 @@
 {
-  "name": "SakuJelas",
+  "name": "CuanChill",
   "description": "Aplikasi catatan keuangan pribadi yang lengkap dengan peta pengeluaran interaktif (heatmap), anggaran, laporan visual, dan pemindai struk OCR otomatis.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

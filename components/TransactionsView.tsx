@@ -25,6 +25,7 @@ import {
   Card,
   CategoryIcon,
   IconButton,
+  Pill,
   Segmented,
   SignedAmount,
   TransactionRow,
@@ -78,15 +79,25 @@ export function TransactionsView({
     return { inc, exp };
   }, [filtered]);
 
-  // Daftar ponsel dikelompokkan per tanggal; urutannya mengikuti `filtered`
+  const typeCounts = useMemo(() => {
+    const income = transactions.filter((t) => t.type === 'income').length;
+    return { all: transactions.length, income, expense: transactions.length - income };
+  }, [transactions]);
+
+  // Dikelompokkan per tanggal; urutannya mengikuti `filtered`
   const groupedByDate = useMemo(() => {
-    const groups = new Map<string, TransactionItem[]>();
+    const groups = new Map<
+      string,
+      { date: string; items: TransactionItem[]; inc: number; exp: number }
+    >();
     for (const t of filtered) {
-      const list = groups.get(t.date);
-      if (list) list.push(t);
-      else groups.set(t.date, [t]);
+      const group = groups.get(t.date) ?? { date: t.date, items: [], inc: 0, exp: 0 };
+      group.items.push(t);
+      if (t.type === 'income') group.inc += t.amount;
+      else group.exp += t.amount;
+      groups.set(t.date, group);
     }
-    return Array.from(groups.entries());
+    return Array.from(groups.values());
   }, [filtered]);
 
   useEffect(() => {
@@ -107,7 +118,7 @@ export function TransactionsView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `sakujelas-transaksi-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `cuanchill-transaksi-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -135,8 +146,8 @@ export function TransactionsView({
 
   return (
     <div className="space-y-5">
-      <Card className="space-y-4 p-4 sm:p-5">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+      <div className="space-y-4">
+        <div className="flex flex-col gap-3 lg:flex-row">
           <div className="relative flex-1">
             <Search
               className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-ink-3"
@@ -151,17 +162,6 @@ export function TransactionsView({
               className={cn(fieldClass, 'pl-10')}
             />
           </div>
-          <Segmented
-            label="Jenis transaksi"
-            value={typeFilter}
-            onChange={setTypeFilter}
-            className="w-full sm:w-fit"
-            options={[
-              { id: 'all', label: 'Semua' },
-              { id: 'expense', label: 'Keluar' },
-              { id: 'income', label: 'Masuk' },
-            ]}
-          />
           <div className="grid grid-cols-2 gap-2 sm:flex">
             <select
               value={categoryFilter}
@@ -191,36 +191,26 @@ export function TransactionsView({
             </select>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line pt-4">
-          <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-            <div className="flex gap-1.5">
-              <dt className="text-ink-3">Ditemukan</dt>
-              <dd className="font-bold text-ink tabular-nums">{filtered.length}</dd>
-            </div>
-            <div className="flex gap-1.5">
-              <dt className="text-ink-3">Masuk</dt>
-              <dd className="font-bold text-in tabular-nums">{formatRupiah(filteredTotal.inc)}</dd>
-            </div>
-            <div className="flex gap-1.5">
-              <dt className="text-ink-3">Keluar</dt>
-              <dd className="font-bold text-out tabular-nums">{formatRupiah(filteredTotal.exp)}</dd>
-            </div>
-          </dl>
-          <div className="flex items-center gap-5">
-            {hasFilter && (
-              <button type="button" onClick={resetFilters} className={linkButton}>
-                Hapus filter
-              </button>
-            )}
-            <button type="button" onClick={handleExportCsv} className={linkButton}>
-              <Download className="h-4 w-4" aria-hidden="true" />
-              Unduh CSV
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <Segmented
+            label="Jenis transaksi"
+            value={typeFilter}
+            onChange={setTypeFilter}
+            options={[
+              { id: 'all', label: 'Semua', count: typeCounts.all },
+              { id: 'expense', label: 'Keluar', count: typeCounts.expense, dot: 'var(--out-fill)' },
+              { id: 'income', label: 'Masuk', count: typeCounts.income, dot: 'var(--good-fill)' },
+            ]}
+          />
+          {hasFilter && (
+            <button type="button" onClick={resetFilters} className={linkButton}>
+              Hapus filter
             </button>
-          </div>
+          )}
         </div>
-      </Card>
+      </div>
 
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_290px]">
       {filtered.length === 0 ? (
         <Card className="space-y-4 py-12 text-center">
           <div className="space-y-1">
@@ -240,96 +230,113 @@ export function TransactionsView({
           </div>
         </Card>
       ) : (
-        <Card className="overflow-hidden p-0 sm:p-0">
-          {/* Ponsel: daftar per tanggal, nominal selalu terlihat */}
-          <div className="md:hidden">
-            {groupedByDate.map(([date, items]) => (
-              <section key={date} aria-label={formatDateId(date, 'long')}>
-                <h3 className="border-y border-line bg-sunken px-4 py-2 text-xs font-semibold tracking-normal text-ink-2">
-                  {formatDateId(date, 'long')}
-                </h3>
-                <ul className="divide-y divide-line">
-                  {items.map((tx) => (
-                    <TransactionRow key={tx.id} tx={tx} onOpen={setDetailTx} showDate={false} />
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </div>
+        <div className="space-y-4">
+          {groupedByDate.map(({ date, items, inc, exp }) => (
+            <Card
+              key={date}
+              aria-label={formatDateId(date, 'long')}
+              className="overflow-hidden p-0 sm:p-0"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b-2 border-line bg-sunken px-4 py-2 sm:px-5">
+                <h2 className="text-base font-medium text-ink">{formatDateId(date, 'long')}</h2>
+                <p className="flex gap-3 text-sm font-bold tabular-nums">
+                  <span className="sr-only">Total:</span>
+                  {exp > 0 && <span className="text-out">- {formatRupiah(exp)}</span>}
+                  {inc > 0 && <span className="text-in">+ {formatRupiah(inc)}</span>}
+                </p>
+              </div>
 
-          <div className="hidden overflow-x-auto md:block">
-            <table className="w-full border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-line bg-sunken text-xs text-ink-2">
-                  <th className="px-6 py-3 font-semibold">Transaksi</th>
-                  <th className="px-4 py-3 font-semibold">Tanggal</th>
-                  <th className="hidden px-4 py-3 font-semibold xl:table-cell">Kategori</th>
-                  <th className="hidden px-4 py-3 font-semibold lg:table-cell">Wilayah</th>
-                  <th className="hidden px-4 py-3 font-semibold xl:table-cell">Metode</th>
-                  <th className="px-4 py-3 text-right font-semibold">Nominal</th>
-                  <th className="px-6 py-3">
-                    <span className="sr-only">Aksi</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {filtered.map((tx) => (
-                  <tr key={tx.id} className="transition-colors hover:bg-sunken">
-                    <td className="px-6 py-3">
-                      <button
-                        type="button"
-                        onClick={() => setDetailTx(tx)}
-                        className="group flex items-center gap-3 text-left"
-                      >
-                        <CategoryIcon category={tx.category} />
-                        <span className="min-w-0">
-                          <span className="block font-semibold text-ink group-hover:text-brand-ink">
-                            {tx.merchant}
-                          </span>
-                          <span className="block max-w-[260px] truncate text-xs text-ink-3">
-                            {tx.title}
-                            {tx.receiptSource === 'ocr' && ', dari struk'}
-                          </span>
-                        </span>
-                      </button>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-ink-2 tabular-nums">
-                      {formatDateId(tx.date)}
-                      <span className="block text-xs text-ink-3">{tx.time}</span>
-                    </td>
-                    <td className="hidden px-4 py-3 whitespace-nowrap text-ink-2 xl:table-cell">
-                      {tx.category}
-                    </td>
-                    <td className="hidden px-4 py-3 whitespace-nowrap text-ink-2 lg:table-cell">
-                      {tx.district}
-                    </td>
-                    <td className="hidden px-4 py-3 whitespace-nowrap text-ink-2 xl:table-cell">
-                      {tx.paymentMethod}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <SignedAmount tx={tx} />
-                    </td>
-                    <td className="px-6 py-3 text-right whitespace-nowrap">
-                      <span className="-mr-2 inline-flex">
-                        <IconButton aria-label={`Ubah ${tx.merchant}`} onClick={() => onEdit(tx)}>
-                          <Pencil className="h-4 w-4" />
-                        </IconButton>
-                        <IconButton
-                          tone="danger"
-                          aria-label={`Hapus ${tx.merchant}`}
-                          onClick={() => onDelete(tx.id)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </IconButton>
-                      </span>
-                    </td>
-                  </tr>
+              <ul className="divide-y divide-line md:hidden">
+                {items.map((tx) => (
+                  <TransactionRow key={tx.id} tx={tx} onOpen={setDetailTx} showDate={false} />
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+              </ul>
+
+              <ul className="hidden divide-y divide-line md:block">
+                {items.map((tx) => (
+                  <li
+                    key={tx.id}
+                    className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto_auto] items-center gap-4 py-2.5 pr-3 pl-5 text-sm transition-colors hover:bg-sunken/60"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setDetailTx(tx)}
+                      className="group flex min-w-0 items-center gap-3 text-left"
+                    >
+                      <CategoryIcon category={tx.category} />
+                      <span className="min-w-0">
+                        <span className="block truncate font-display text-base font-medium text-ink group-hover:underline">
+                          {tx.merchant}
+                        </span>
+                        <span className="block truncate text-[13px] text-ink-3">
+                          {tx.title}
+                          {tx.receiptSource === 'ocr' && ', dari struk'}
+                        </span>
+                      </span>
+                    </button>
+                    <span className="truncate text-ink-2">{tx.category}</span>
+                    <span className="min-w-0 text-ink-2">
+                      <span className="block truncate">{tx.district}</span>
+                      <span className="block truncate text-[13px] text-ink-3">
+                        {tx.paymentMethod}
+                      </span>
+                    </span>
+                    <span className="min-w-28 text-right">
+                      <SignedAmount tx={tx} className="text-[15px]" />
+                      <span className="block text-[13px] text-ink-3 tabular-nums">{tx.time}</span>
+                    </span>
+                    <span className="inline-flex">
+                      <IconButton aria-label={`Ubah ${tx.merchant}`} onClick={() => onEdit(tx)}>
+                        <Pencil className="h-4 w-4" />
+                      </IconButton>
+                      <IconButton
+                        tone="danger"
+                        aria-label={`Hapus ${tx.merchant}`}
+                        onClick={() => onDelete(tx.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </IconButton>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ))}
+        </div>
       )}
+
+        <aside className="order-first space-y-4 xl:order-none">
+          <Card className="p-4 sm:p-5">
+            <h2 className="mb-3 text-lg font-semibold text-ink">
+              Rekap {filtered.length} transaksi
+            </h2>
+            <dl className="flex flex-wrap gap-x-6 gap-y-2.5 xl:block xl:space-y-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink-2">Masuk</dt>
+                <dd>
+                  <Pill tone="in">+ {formatRupiah(filteredTotal.inc)}</Pill>
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-ink-2">Keluar</dt>
+                <dd>
+                  <Pill tone="out">- {formatRupiah(filteredTotal.exp)}</Pill>
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 xl:border-t-2 xl:border-line xl:pt-3">
+                <dt className="text-ink-2">Selisih</dt>
+                <dd>
+                  <Pill tone="warn">{formatRupiah(filteredTotal.inc - filteredTotal.exp)}</Pill>
+                </dd>
+              </div>
+            </dl>
+          </Card>
+          <button type="button" onClick={handleExportCsv} className={`${btnSecondary} w-full`}>
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Unduh CSV
+          </button>
+        </aside>
+      </div>
 
       {detailTx && (
         <div
@@ -339,7 +346,7 @@ export function TransactionsView({
           aria-label="Rincian transaksi"
         >
           <div onClick={() => setDetailTx(null)} className="fixed inset-0 bg-slate-950/55" />
-          <div className="relative z-10 max-h-[90dvh] w-full max-w-md space-y-5 overflow-y-auto rounded-t-2xl bg-surface p-6 shadow-xl sm:rounded-2xl">
+          <div className="relative z-10 max-h-[90dvh] w-full max-w-md space-y-5 overflow-y-auto rounded-t-2xl border-2 border-edge bg-surface p-6 sm:rounded-2xl">
             <div className="flex items-start gap-3">
               <CategoryIcon category={detailTx.category} className="h-11 w-11" />
               <div className="min-w-0 flex-1">

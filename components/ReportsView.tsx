@@ -12,7 +12,8 @@ import {
 } from '@/lib/finance-utils';
 import type { TransactionItem } from '@/lib/types';
 import { CashflowChart } from './CashflowChart';
-import { Card, CategoryIcon, ProgressBar, SectionHeading, btnPrimary, btnSecondary } from './ui';
+import { CategoryDonut } from './CategoryDonut';
+import { Card, Emoji, Pill, ProgressBar, SectionHeading, btnPrimary, btnSecondary } from './ui';
 
 interface ReportsViewProps {
   transactions: TransactionItem[];
@@ -40,7 +41,7 @@ export function ReportsView({ transactions, allTransactions }: ReportsViewProps)
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `sakujelas-laporan-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `cuanchill-laporan-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -48,12 +49,12 @@ export function ReportsView({ transactions, allTransactions }: ReportsViewProps)
   };
 
   const totals = [
-    { label: 'Masuk', value: formatRupiah(summary.totalIncome), tone: 'text-in' },
-    { label: 'Keluar', value: formatRupiah(summary.totalExpense), tone: 'text-out' },
+    { label: 'Masuk', value: formatRupiah(summary.totalIncome), tone: 'in' as const },
+    { label: 'Keluar', value: formatRupiah(summary.totalExpense), tone: 'out' as const },
     {
       label: 'Selisih',
       value: formatRupiah(summary.netBalance),
-      tone: summary.netBalance >= 0 ? 'text-ink' : 'text-out',
+      tone: summary.netBalance >= 0 ? ('warn' as const) : ('out' as const),
     },
   ];
 
@@ -61,7 +62,7 @@ export function ReportsView({ transactions, allTransactions }: ReportsViewProps)
     <div className="space-y-6">
       <Card>
         <SectionHeading
-          title="Ringkasan periode ini"
+          title={<>Ringkasan periode ini<Emoji>🧮</Emoji></>}
           description={`${summary.transactionCount} transaksi tercatat`}
           action={
             <div className="no-print flex flex-wrap gap-2">
@@ -76,12 +77,14 @@ export function ReportsView({ transactions, allTransactions }: ReportsViewProps)
             </div>
           }
         />
-        <dl className="mt-5 grid gap-x-8 gap-y-4 border-t border-line pt-5 sm:grid-cols-3">
+        <dl className="mt-5 grid gap-x-8 gap-y-4 border-t-2 border-line pt-5 sm:grid-cols-3">
           {totals.map((t) => (
             <div key={t.label} className="flex items-baseline justify-between gap-3 sm:block">
               <dt className="text-sm text-ink-3">{t.label}</dt>
-              <dd className={`text-xl font-bold tabular-nums sm:mt-0.5 sm:text-2xl ${t.tone}`}>
-                {t.value}
+              <dd className="sm:mt-1.5">
+                <Pill tone={t.tone} className="font-display text-lg font-medium sm:px-4 sm:text-2xl">
+                  {t.value}
+                </Pill>
               </dd>
             </div>
           ))}
@@ -90,7 +93,7 @@ export function ReportsView({ transactions, allTransactions }: ReportsViewProps)
 
       <Card>
         <SectionHeading
-          title="Masuk dan keluar per bulan"
+          title={<>Masuk dan keluar per bulan<Emoji>📊</Emoji></>}
           description="Seluruh catatan, tidak mengikuti filter periode"
           className="mb-4"
         />
@@ -99,38 +102,20 @@ export function ReportsView({ transactions, allTransactions }: ReportsViewProps)
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-        <Card className="lg:col-span-7">
-          <SectionHeading title="Pengeluaran per kategori" className="mb-5" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <Card className="flex flex-col lg:col-span-7">
+          <SectionHeading title={<>Pengeluaran per kategori<Emoji>🍩</Emoji></>} className="mb-5" />
           {categories.length === 0 ? (
             <p className="py-8 text-center text-sm text-ink-3">
               Belum ada pengeluaran pada periode ini.
             </p>
           ) : (
-            <ul className="space-y-4">
-              {categories.map((cat) => (
-                <li key={cat.category} className="flex items-center gap-3">
-                  <CategoryIcon category={cat.category} />
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="truncate font-semibold text-ink">{cat.category}</span>
-                      <span className="shrink-0 tabular-nums">
-                        <span className="font-bold text-ink">{formatRupiah(cat.amount)}</span>
-                        <span className="ml-2 inline-block w-9 text-right text-ink-3">
-                          {cat.percentage}%
-                        </span>
-                      </span>
-                    </div>
-                    <ProgressBar value={cat.percentage} label={`Porsi ${cat.category}`} />
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <CategoryDonut data={categories} showAmount className="flex-1 sm:flex-row sm:gap-8" />
           )}
         </Card>
 
         <Card className="lg:col-span-5">
-          <SectionHeading title="Metode pembayaran" className="mb-5" />
+          <SectionHeading title={<>Metode pembayaran<Emoji>💳</Emoji></>} className="mb-5" />
           {methods.length === 0 ? (
             <p className="py-8 text-center text-sm text-ink-3">
               Belum ada pembayaran pada periode ini.

@@ -1,22 +1,7 @@
 'use client';
 
 import React from 'react';
-import {
-  BookOpen,
-  Car,
-  Coins,
-  Ellipsis,
-  HeartPulse,
-  House,
-  Pencil,
-  ReceiptText,
-  ShoppingBasket,
-  Ticket,
-  Trash2,
-  TrendingUp,
-  Utensils,
-  type LucideIcon,
-} from 'lucide-react';
+import { Pencil, Trash2, type LucideIcon } from 'lucide-react';
 import { formatDateId, formatRupiah } from '@/lib/finance-utils';
 import type { Category, TransactionItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -24,51 +9,65 @@ import { cn } from '@/lib/utils';
 /* ---------- Kelas bersama ---------- */
 
 const btnBase =
-  'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-60';
+  'inline-flex items-center justify-center gap-2 rounded-xl border-2 px-4 py-2 font-display text-[15px] font-medium transition-[background-color,transform,box-shadow] whitespace-nowrap disabled:opacity-60';
+// Tombol berbayang ikut "tertekan" saat diklik
+const btnRaised = 'shadow-btn active:translate-x-0.5 active:translate-y-[3px] active:shadow-none';
 
-export const btnPrimary = `${btnBase} bg-brand text-white hover:bg-brand-strong`;
-export const btnSecondary = `${btnBase} border border-line-strong bg-surface text-ink hover:bg-sunken`;
-export const btnQuiet = `${btnBase} text-ink-2 hover:bg-sunken-strong hover:text-ink`;
+export const btnPrimary = `${btnBase} ${btnRaised} border-cta-edge bg-cta text-on-tint hover:bg-cta-strong`;
+export const btnSecondary = `${btnBase} ${btnRaised} border-edge bg-surface text-ink hover:bg-sunken`;
+export const btnQuiet = `${btnBase} border-transparent text-ink-2 hover:bg-sunken-strong hover:text-ink`;
 export const linkButton =
-  'inline-flex items-center gap-1 text-sm font-semibold text-brand-ink underline-offset-4 hover:underline whitespace-nowrap disabled:opacity-50';
+  'inline-flex items-center gap-1 text-sm font-bold text-brand-ink underline-offset-4 hover:underline whitespace-nowrap disabled:opacity-50';
 
 // text-base di layar kecil mencegah iOS memperbesar halaman saat kolom disentuh
 export const fieldClass =
-  'w-full rounded-lg border border-line-strong bg-surface px-3.5 py-2.5 text-base sm:text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:border-brand-ink focus:ring-2 focus:ring-brand-ink/30 disabled:opacity-60';
-export const labelClass = 'mb-1.5 block text-sm font-medium text-ink-2';
+  'w-full rounded-xl border-2 border-line-strong bg-surface px-3.5 py-2 text-base sm:text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:border-brand-ink focus:ring-2 focus:ring-brand-ink/30 disabled:opacity-60';
+export const labelClass = 'mb-1.5 block text-sm font-bold text-ink-2';
 
-/* ---------- Warna kategori: diambil dari pecahan rupiah ---------- */
+/* ---------- Kategori: satu emoji dan satu warna tetap di semua halaman ---------- */
 
-const CATEGORY_STYLE: Record<Category, { color: string; icon: LucideIcon }> = {
-  'Makanan & Minuman': { color: '#99662A', icon: Utensils },
-  'Belanja Harian': { color: '#357A54', icon: ShoppingBasket },
-  Transportasi: { color: '#3A6FB0', icon: Car },
-  'Tagihan & Utilitas': { color: '#7257A5', icon: ReceiptText },
-  Kesehatan: { color: '#B8434B', icon: HeartPulse },
-  Hiburan: { color: '#A3487D', icon: Ticket },
-  Pendidikan: { color: '#2A7780', icon: BookOpen },
-  'Tempat Tinggal': { color: '#56677F', icon: House },
-  'Gaji & Usaha': { color: '#3A6FB0', icon: Coins },
-  'Investasi & Bonus': { color: '#357A54', icon: TrendingUp },
-  Lainnya: { color: '#6B7280', icon: Ellipsis },
+const CATEGORY_STYLE: Record<Category, { color: string; emoji: string }> = {
+  'Makanan & Minuman': { color: '#90b799', emoji: '🍔' },
+  'Belanja Harian': { color: '#dd7f60', emoji: '🛒' },
+  Transportasi: { color: '#f3c063', emoji: '🛵' },
+  'Tagihan & Utilitas': { color: '#7fb0bd', emoji: '🧾' },
+  Kesehatan: { color: '#e79aa0', emoji: '💊' },
+  Hiburan: { color: '#a88bb5', emoji: '🎮' },
+  Pendidikan: { color: '#b48a5e', emoji: '📚' },
+  'Tempat Tinggal': { color: '#4a7290', emoji: '🏠' },
+  'Gaji & Usaha': { color: '#90b799', emoji: '💰' },
+  'Investasi & Bonus': { color: '#f3c063', emoji: '📈' },
+  Lainnya: { color: '#b9aa95', emoji: '📦' },
 };
 
-export function categoryColor(category: Category): string {
-  return (CATEGORY_STYLE[category] ?? CATEGORY_STYLE.Lainnya).color;
+export function categoryStyle(category: Category) {
+  return CATEGORY_STYLE[category] ?? CATEGORY_STYLE.Lainnya;
 }
 
 export function CategoryIcon({ category, className }: { category: Category; className?: string }) {
-  const { color, icon: Icon } = CATEGORY_STYLE[category] ?? CATEGORY_STYLE.Lainnya;
+  const { color, emoji } = categoryStyle(category);
   return (
     <span
       aria-hidden="true"
       className={cn(
-        'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white',
+        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 text-xl leading-none',
         className
       )}
-      style={{ backgroundColor: color }}
+      style={{
+        backgroundColor: `color-mix(in srgb, ${color} 38%, var(--surface))`,
+        borderColor: `color-mix(in srgb, ${color} 72%, var(--ink))`,
+      }}
     >
-      <Icon className="h-[45%] w-[45%]" />
+      {emoji}
+    </span>
+  );
+}
+
+/** Emoji hiasan di belakang judul; tidak dibacakan pembaca layar. */
+export function Emoji({ children }: { children: string }) {
+  return (
+    <span aria-hidden="true" className="ml-1.5 inline-block text-[0.9em]">
+      {children}
     </span>
   );
 }
@@ -103,26 +102,10 @@ export function HeatLegend({ from = 'Rendah', to = 'Tinggi' }: { from?: string; 
 
 /* ---------- Komponen ---------- */
 
-export function PocketMark({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" className={cn('h-8 w-8', className)} aria-hidden="true">
-      <rect x="9" y="2" width="14" height="14" rx="2" fill="#357A54" />
-      <path d="M3 9.5h26V21a8 8 0 0 1-8 8H11a8 8 0 0 1-8-8Z" fill="var(--pocket)" />
-      <path
-        d="M6.2 13h19.6v7.6a5.4 5.4 0 0 1-5.4 5.4h-8.8a5.4 5.4 0 0 1-5.4-5.4Z"
-        fill="none"
-        stroke="var(--stitch)"
-        strokeWidth="1.5"
-        strokeDasharray="2.6 1.9"
-      />
-    </svg>
-  );
-}
-
 export function Card({ className, ...props }: React.ComponentProps<'section'>) {
   return (
     <section
-      className={cn('rounded-2xl border border-line bg-surface p-5 sm:p-6', className)}
+      className={cn('rounded-2xl border-2 border-edge bg-surface p-5 shadow-card sm:p-6', className)}
       {...props}
     />
   );
@@ -146,7 +129,7 @@ export function SectionHeading({
         className
       )}>
       <div className="min-w-0">
-        <h2 className="text-lg font-bold text-ink">{title}</h2>
+        <h2 className="text-xl font-semibold text-ink">{title}</h2>
         {description && <p className="mt-0.5 text-sm text-ink-3">{description}</p>}
       </div>
       {action}
@@ -161,7 +144,7 @@ export function Segmented<T extends string>({
   label,
   className,
 }: {
-  options: readonly { id: T; label: string; icon?: LucideIcon }[];
+  options: readonly { id: T; label: string; icon?: LucideIcon; count?: number; dot?: string }[];
   value: T;
   onChange: (id: T) => void;
   label: string;
@@ -171,21 +154,31 @@ export function Segmented<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className={cn('flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl bg-sunken-strong p-1', className)}
+      className={cn('flex w-fit max-w-full flex-wrap gap-1.5 sm:gap-2', className)}
     >
-      {options.map(({ id, label: text, icon: Icon }) => (
+      {options.map(({ id, label: text, icon: Icon, count, dot }) => (
         <button
           key={id}
           type="button"
           aria-pressed={value === id}
           onClick={() => onChange(id)}
           className={cn(
-            'inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 sm:px-3 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-offset-[-2px]',
-            value === id ? 'bg-thumb text-ink shadow-sm' : 'text-ink-2 hover:text-ink'
+            'inline-flex items-center justify-center gap-1.5 rounded-full border-2 px-2.5 py-1.5 font-display text-sm sm:px-3.5 sm:text-[15px] whitespace-nowrap transition-colors',
+            value === id
+              ? 'border-brand-strong bg-brand text-white'
+              : 'border-line-strong bg-surface text-ink hover:bg-sunken'
           )}
         >
           {Icon && <Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />}
+          {dot && (
+            <span
+              aria-hidden="true"
+              className="h-2.5 w-2.5 rounded-full"
+              style={{ backgroundColor: dot }}
+            />
+          )}
           {text}
+          {count !== undefined && ` (${count})`}
         </button>
       ))}
     </div>
@@ -213,13 +206,13 @@ export function IconButton({
 export type BudgetTone = 'safe' | 'warning' | 'exceeded';
 
 export const TONE_TEXT: Record<BudgetTone, string> = {
-  safe: 'text-ink-2',
+  safe: 'text-in',
   warning: 'text-warn',
   exceeded: 'text-out',
 };
 
 const TONE_FILL: Record<BudgetTone, string> = {
-  safe: 'bg-brand',
+  safe: 'bg-good-fill',
   warning: 'bg-warn-fill',
   exceeded: 'bg-out-fill',
 };
@@ -243,7 +236,7 @@ export function ProgressBar({
       aria-valuenow={Math.round(pct)}
       aria-valuemin={0}
       aria-valuemax={100}
-      className="h-2.5 overflow-hidden rounded-full bg-sunken-strong"
+      className="h-3 overflow-hidden rounded-full border border-line-strong bg-sunken-strong"
     >
       <div
         className={cn('h-full rounded-full transition-[width] duration-300', !color && TONE_FILL[tone])}
@@ -257,9 +250,9 @@ export function SignedAmount({ tx, className }: { tx: TransactionItem; className
   const income = tx.type === 'income';
   return (
     <span
-      className={cn('font-bold tabular-nums whitespace-nowrap', income ? 'text-in' : 'text-ink', className)}
+      className={cn('font-extrabold tabular-nums whitespace-nowrap', income ? 'text-in' : 'text-out', className)}
     >
-      {income ? '+' : '-'}
+      {income ? '+ ' : '- '}
       {formatRupiah(tx.amount)}
     </span>
   );
@@ -283,8 +276,8 @@ export function TransactionRow({
     <>
       <CategoryIcon category={tx.category} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-ink">{tx.merchant}</span>
-        <span className="mt-0.5 block truncate text-xs text-ink-3">
+        <span className="block truncate font-display text-base font-medium text-ink">{tx.merchant}</span>
+        <span className="mt-0.5 block truncate text-[13px] text-ink-3">
           {showDate ? formatDateId(tx.date) : tx.time}, {tx.district}
           {tx.receiptSource === 'ocr' && ', dari struk'}
         </span>
@@ -331,5 +324,26 @@ export function TransactionRow({
         </span>
       )}
     </li>
+  );
+}
+
+/** Label angka berlatar warna lembut. */
+export function Pill({
+  tone,
+  className,
+  ...props
+}: React.ComponentProps<'span'> & { tone: 'in' | 'out' | 'warn' | 'plain' }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full px-3 py-1 font-bold tabular-nums whitespace-nowrap',
+        tone === 'in' && 'bg-in-soft text-in',
+        tone === 'out' && 'bg-out-soft text-out',
+        tone === 'warn' && 'bg-warn-soft text-warn',
+        tone === 'plain' && 'bg-sunken text-ink-2',
+        className
+      )}
+      {...props}
+    />
   );
 }

@@ -41,6 +41,7 @@ import {
 } from '@/lib/seed-data';
 import { getCurrentMonthKey } from '@/lib/finance-utils';
 
+// Awalan lama "sakujelas" dipertahankan agar catatan lokal pengguna tidak hilang
 const LOCAL_TX_KEY = 'sakujelas_local_transactions_v1';
 const LOCAL_BUDGET_KEY = 'sakujelas_local_budgets_v1';
 const LOCAL_GOAL_KEY = 'sakujelas_local_goals_v1';

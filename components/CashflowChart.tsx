@@ -26,17 +26,17 @@ export function CashflowChart({ data }: { data: MonthlyTrendPoint[] }) {
     <div className="flex h-full flex-col gap-4">
       <div className="flex gap-5 text-sm text-ink-2">
         <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded-[3px] bg-(--chart-in)" />
+          <span className="h-3 w-3 rounded-[3px] border border-sage-edge bg-(--chart-in)" />
           Masuk
         </span>
         <span className="inline-flex items-center gap-2">
-          <span className="h-3 w-3 rounded-[3px] bg-out-fill" />
+          <span className="h-3 w-3 rounded-[3px] border border-terra-edge bg-(--chart-out)" />
           Keluar
         </span>
       </div>
       <div className="min-h-0 flex-1">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} barGap={2} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
+          <BarChart data={data} barGap={4} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--line)" />
             <XAxis
               dataKey="label"
@@ -60,7 +60,7 @@ export function CashflowChart({ data }: { data: MonthlyTrendPoint[] }) {
               ]}
               contentStyle={{
                 backgroundColor: 'var(--surface)',
-                border: '1px solid var(--line-strong)',
+                border: '2px solid var(--edge)',
                 borderRadius: 10,
                 color: 'var(--ink)',
                 fontSize: 13,
@@ -71,14 +71,18 @@ export function CashflowChart({ data }: { data: MonthlyTrendPoint[] }) {
             <Bar
               dataKey="income"
               fill="var(--chart-in)"
-              radius={[4, 4, 0, 0]}
+              stroke="var(--sage-edge)"
+              strokeWidth={1.5}
+              radius={[6, 6, 0, 0]}
               maxBarSize={32}
               isAnimationActive={false}
             />
             <Bar
               dataKey="expense"
-              fill="var(--out-fill)"
-              radius={[4, 4, 0, 0]}
+              fill="var(--chart-out)"
+              stroke="var(--terra-edge)"
+              strokeWidth={1.5}
+              radius={[6, 6, 0, 0]}
               maxBarSize={32}
               isAnimationActive={false}
             />

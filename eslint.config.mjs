@@ -4,7 +4,7 @@ import firebaseRulesPlugin from "@firebase/eslint-plugin-security-rules";
 
 export default defineConfig([
   {
-    ignores: ["dist/**/*", ".next/**/*", ".playwright-cli/**/*"],
+    ignores: ["dist/**/*", ".next/**/*", "out/**/*", ".wrangler/**/*", ".playwright-cli/**/*"],
   },
   {
     extends: [...next],

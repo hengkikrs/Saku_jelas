@@ -1,4 +1,4 @@
-# Security Specification — SakuJelas Firestore Rules
+# Security Specification — CuanChill Firestore Rules
 
 ## 1. Data Invariants
 - Every document lives under `/users/{userId}/...` and MUST satisfy `ownerId == request.auth.uid == userId`.

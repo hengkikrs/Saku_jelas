@@ -16,9 +16,11 @@ import {
   type GoalItem,
   type TransactionItem,
 } from '@/lib/types';
+import { PiggyArt } from './Mascot';
 import {
   Card,
   CategoryIcon,
+  Emoji,
   IconButton,
   ProgressBar,
   SectionHeading,
@@ -48,11 +50,11 @@ interface BudgetsViewProps {
 }
 
 const GOAL_COLOR: Record<GoalColor, string> = {
-  teal: '#2A7780',
-  sky: '#3A6FB0',
-  amber: '#99662A',
-  rose: '#B8434B',
-  slate: '#56677F',
+  teal: '#90b799',
+  sky: '#6d9dbd',
+  amber: '#f3c063',
+  rose: '#dd7f60',
+  slate: '#b9aa95',
 };
 
 export function BudgetsView({
@@ -126,11 +128,11 @@ export function BudgetsView({
       <Card className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
           <div>
-            <h2 className="text-sm font-medium tracking-normal text-ink-3">
+            <h2 className="text-lg font-medium text-ink-2">
               {totalRemaining >= 0 ? 'Sisa anggaran bulan ini' : 'Lewat anggaran bulan ini'}
             </h2>
             <p
-              className={`text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl ${
+              className={`font-display text-3xl font-semibold sm:text-4xl ${
                 totalRemaining >= 0 ? 'text-ink' : 'text-out'
               }`}
             >
@@ -153,9 +155,9 @@ export function BudgetsView({
       </Card>
 
       {/* Budgets List */}
-      <Card className=" space-y-5">
+      <Card className="space-y-5">
         <SectionHeading
-          title="Batas per kategori"
+          title={<>Batas per kategori<Emoji>🎯</Emoji></>}
           description="Ditandai saat pemakaian mencapai 80% atau melewati batas."
           action={
             <button
@@ -240,11 +242,11 @@ export function BudgetsView({
               const isEditing = editingBudgetId === budget.id;
 
               return (
-                <div key={budget.id} className="space-y-3 rounded-xl border border-line p-4">
+                <div key={budget.id} className="space-y-3 rounded-xl border-2 border-line-strong bg-sunken/60 p-4">
                   <div className="flex items-center gap-3">
                     <CategoryIcon category={budget.category} />
                     <div className="min-w-0 flex-1">
-                      <h3 className="truncate text-sm font-bold text-ink">{budget.category}</h3>
+                      <h3 className="truncate text-base font-medium text-ink">{budget.category}</h3>
                       <p className={`text-sm font-semibold tabular-nums ${TONE_TEXT[status]}`}>
                         {remaining >= 0
                           ? `Sisa ${formatRupiah(remaining, true)}`
@@ -287,7 +289,7 @@ export function BudgetsView({
                         onChange={(e) =>
                           setEditBudgetVal(e.target.value.replace(/[^\d]/g, ''))
                         }
-                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
                       />
                       <button
                         type="button"
@@ -297,7 +299,7 @@ export function BudgetsView({
                           setEditingBudgetId(null);
                         }}
                         aria-label="Simpan batas baru"
-                        className="p-2 rounded-lg bg-brand text-white hover:bg-brand-strong"
+                        className="p-2.5 rounded-xl border-2 border-cta-edge bg-cta text-on-tint hover:bg-cta-strong"
                       >
                         <Check className="w-3.5 h-3.5" />
                       </button>
@@ -305,7 +307,7 @@ export function BudgetsView({
                         type="button"
                         onClick={() => setEditingBudgetId(null)}
                         aria-label="Batal ubah batas"
-                        className="p-2 rounded-lg border border-line-strong text-ink-2 hover:bg-sunken-strong"
+                        className="p-2.5 rounded-xl border-2 border-line-strong text-ink-2 hover:bg-sunken-strong"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -323,9 +325,9 @@ export function BudgetsView({
       </Card>
 
       {/* Savings Goals / Kantong Tabungan */}
-      <Card className=" space-y-5">
+      <Card className="space-y-5">
         <SectionHeading
-          title="Kantong tabungan"
+          title={<>Kantong tabungan<Emoji>🐷</Emoji></>}
           description="Sisihkan uang untuk tiap tujuan."
           action={
             <button
@@ -404,9 +406,9 @@ export function BudgetsView({
                 value={gColor}
                 aria-label="Warna kantong tabungan"
                 onChange={(e) => setGColor(e.target.value as GoalColor)}
-                className="px-2 py-2.5 rounded-lg border border-line-strong bg-surface text-sm text-ink"
+                className="px-2 py-2.5 rounded-xl border-2 border-line-strong bg-surface text-sm text-ink"
               >
-                <option value="teal">Toska</option>
+                <option value="teal">Hijau</option>
                 <option value="sky">Biru</option>
                 <option value="amber">Kuning</option>
                 <option value="rose">Merah</option>
@@ -436,17 +438,12 @@ export function BudgetsView({
               return (
                 <div
                   key={goal.id}
-                  style={
-                    {
-                      '--pocket-stitch': GOAL_COLOR[goal.color] ?? GOAL_COLOR.teal,
-                    } as React.CSSProperties
-                  }
-                  className="pocket flex flex-col justify-between gap-4 bg-sunken p-6 pb-7"
+                  className="flex flex-col justify-between gap-4 rounded-2xl border-2 border-edge bg-sunken/60 p-5 shadow-card"
                 >
-                  <div className="relative z-10 space-y-3">
+                  <div className="space-y-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h3 className="font-bold text-ink">{goal.name}</h3>
+                        <h3 className="text-lg font-medium text-ink">{goal.name}</h3>
                         <p className="text-xs text-ink-3">
                           {goal.deadline ? `Target ${formatDateId(goal.deadline)}` : 'Tanpa tenggat'}
                         </p>
@@ -460,21 +457,29 @@ export function BudgetsView({
                         <Trash2 className="h-4 w-4" />
                       </IconButton>
                     </div>
-                    <p className="text-2xl font-extrabold tracking-tight text-ink tabular-nums">
-                      {formatRupiah(goal.currentAmount)}
-                    </p>
+                    <div className="flex items-end justify-between gap-3">
+                      <p className="font-display text-2xl leading-tight font-semibold text-ink">
+                        {formatRupiah(goal.currentAmount)}
+                        <span className="block font-sans text-sm font-normal text-ink-2">
+                          dari {formatRupiah(goal.targetAmount)}
+                        </span>
+                      </p>
+                      <svg viewBox="0 0 76 76" aria-hidden="true" className="-mt-2 -mb-2 h-20 w-20 shrink-0">
+                        <PiggyArt color={GOAL_COLOR[goal.color] ?? GOAL_COLOR.teal} />
+                      </svg>
+                    </div>
                     <ProgressBar
                       value={pct}
                       color={GOAL_COLOR[goal.color] ?? GOAL_COLOR.teal}
                       label={`Kantong ${goal.name} terisi`}
                     />
                     <p className="text-xs text-ink-2 tabular-nums">
-                      {pct}% dari {formatRupiah(goal.targetAmount)}
+                      Terisi {pct}%
                     </p>
                   </div>
 
                   {depositId === goal.id ? (
-                    <div className="relative z-10 flex items-center gap-2">
+                    <div className="flex items-center gap-2">
                       <input
                         type="text"
                         inputMode="numeric"
@@ -482,7 +487,7 @@ export function BudgetsView({
                         placeholder="Nominal +"
                         aria-label={`Tambah saldo untuk ${goal.name}`}
                         onChange={(e) => setDepositVal(e.target.value.replace(/[^\d]/g, ''))}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
                       />
                       <button
                         type="button"
@@ -492,7 +497,7 @@ export function BudgetsView({
                           setDepositId(null);
                           setDepositVal('');
                         }}
-                        className="px-2.5 py-1.5 rounded-lg bg-brand text-white text-sm font-semibold hover:bg-brand-strong"
+                        className="px-3 py-1.5 rounded-xl border-2 border-cta-edge bg-cta text-on-tint font-display text-[15px] font-medium hover:bg-cta-strong"
                       >
                         Tambah
                       </button>
@@ -503,7 +508,7 @@ export function BudgetsView({
                           setDepositVal('');
                         }}
                         aria-label="Batal tambah saldo"
-                        className="p-2 rounded-lg border border-line-strong text-ink-2 hover:bg-sunken-strong"
+                        className="p-2.5 rounded-xl border-2 border-line-strong text-ink-2 hover:bg-sunken-strong"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -515,7 +520,7 @@ export function BudgetsView({
                         setDepositId(goal.id);
                         setDepositVal('');
                       }}
-                      className={`${btnSecondary} relative z-10 mr-6 self-start px-3.5 py-2`}
+                      className={`${btnPrimary} self-start px-3.5 py-1.5`}
                     >
                       <Plus className="h-4 w-4" />
                       Isi kantong

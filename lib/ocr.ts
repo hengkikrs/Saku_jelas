@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { z } from 'zod';
-import { getGeminiClient } from '@/lib/gemini';
+/**
+ * Pemindai struk. Hanya memakai Request, Response, dan fetch bawaan, sehingga
+ * kode yang sama jalan di Next.js, Cloudflare Workers, dan Cloudflare Pages.
+ */
 import {
   DISTRICTS,
   EXPENSE_CATEGORIES,
@@ -8,16 +9,37 @@ import {
   type District,
   type ExpenseCategory,
   type PaymentMethod,
-} from '@/lib/types';
-import { getTodayDateStr, normalizeDistrict } from '@/lib/finance-utils';
+} from './types';
+import { getTodayDateStr, normalizeDistrict } from './finance-utils';
 
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 const MAX_BASE64_LENGTH = 7_500_000; // ~5.5MB decoded image limit
 
-const requestSchema = z.object({
-  imageBase64: z.string().min(50).max(MAX_BASE64_LENGTH),
-  mimeType: z.enum(ALLOWED_MIME_TYPES),
-});
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+
+type OcrRequest = { imageBase64: string; mimeType: (typeof ALLOWED_MIME_TYPES)[number] };
+
+function parseRequest(body: unknown): OcrRequest | null {
+  const { imageBase64, mimeType } = (body ?? {}) as Record<string, unknown>;
+  if (typeof imageBase64 !== 'string' || imageBase64.length < 50) return null;
+  if (imageBase64.length > MAX_BASE64_LENGTH) return null;
+  if (!ALLOWED_MIME_TYPES.includes(mimeType as OcrRequest['mimeType'])) return null;
+  return { imageBase64, mimeType: mimeType as OcrRequest['mimeType'] };
+}
+
+type Interaction = {
+  steps?: { type?: string; content?: { type?: string; text?: string }[] }[];
+};
+
+function outputText(interaction: Interaction): string {
+  return (interaction.steps ?? [])
+    .filter((step) => step.type === 'model_output')
+    .flatMap((step) => step.content ?? [])
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text ?? '')
+    .join('')
+    .trim();
+}
 
 const ocrResponseSchema = {
   type: 'object',
@@ -141,13 +163,13 @@ function safeEnum<T extends string>(
     : fallback;
 }
 
-export async function POST(req: NextRequest) {
+export async function handleOcr(req: Request, apiKey: string | undefined): Promise<Response> {
   try {
     const body = await req.json();
-    const parsedReq = requestSchema.safeParse(body);
+    const parsedReq = parseRequest(body);
 
-    if (!parsedReq.success) {
-      return NextResponse.json(
+    if (!parsedReq) {
+      return Response.json(
         {
           error:
             'Format gambar tidak valid atau ukuran file terlalu besar (maks. 5 MB, JPG/PNG/WebP).',
@@ -156,55 +178,57 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { imageBase64, mimeType } = parsedReq.data;
+    const { imageBase64, mimeType } = parsedReq;
     // Strip optional data URL prefix if client sent one
     const cleanedBase64 = imageBase64.replace(/^data:image\/[a-zA-Z+]+;base64,/, '');
 
-    let ai;
-    try {
-      ai = getGeminiClient();
-    } catch {
-      return NextResponse.json(
+    if (!apiKey || apiKey.trim() === '' || apiKey === 'MY_GEMINI_API_KEY') {
+      return Response.json(
         {
           error:
-            'Kunci API Gemini belum dikonfigurasi di server. Silakan periksa panel Settings > Secrets.',
+            'Kunci API Gemini belum dikonfigurasi di server. Tambahkan GEMINI_API_KEY di pengaturan server.',
         },
         { status: 503 }
       );
     }
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction:
-        'Anda adalah sistem OCR struk pembayaran Indonesia yang sangat teliti. ' +
-        'Baca seluruh teks yang terlihat pada foto struk belanja, kafe, restoran, SPBU, atau bukti transfer. ' +
-        'Ekstrak angka Rupiah sebagai angka murni (misal Rp 95.460 -> 95460). ' +
-        'Jika suatu informasi tidak tertera di struk, isi string kosong atau 0 tanpa mengarang angka palsu. ' +
-        'Pertahankan bahasa Indonesia yang rapi dan jelas.',
-      input: [
-        {
-          type: 'image',
-          mime_type: mimeType,
-          data: cleanedBase64,
-        },
-        {
+    const geminiRes = await fetch(GEMINI_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        model: 'gemini-helium',
+        system_instruction:
+          'Anda adalah sistem OCR struk pembayaran Indonesia yang sangat teliti. ' +
+          'Baca seluruh teks yang terlihat pada foto struk belanja, kafe, restoran, SPBU, atau bukti transfer. ' +
+          'Ekstrak angka Rupiah sebagai angka murni (misal Rp 95.460 -> 95460). ' +
+          'Jika suatu informasi tidak tertera di struk, isi string kosong atau 0 tanpa mengarang angka palsu. ' +
+          'Pertahankan bahasa Indonesia yang rapi dan jelas.',
+        input: [
+          {
+            type: 'image',
+            mime_type: mimeType,
+            data: cleanedBase64,
+          },
+          {
+            type: 'text',
+            text:
+              'Ekstrak seluruh informasi transaksi dari struk pembayaran ini dalam format JSON sesuai skema. ' +
+              'Sertakan daftar item beserta harga dan teks mentah OCR selengkap mungkin.',
+          },
+        ],
+        response_format: {
           type: 'text',
-          text:
-            'Ekstrak seluruh informasi transaksi dari struk pembayaran ini dalam format JSON sesuai skema. ' +
-            'Sertakan daftar item beserta harga dan teks mentah OCR selengkap mungkin.',
+          mime_type: 'application/json',
+          schema: ocrResponseSchema,
         },
-      ],
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: ocrResponseSchema,
-      },
-      store: false,
+        store: false,
+      }),
     });
+    if (!geminiRes.ok) throw new Error(`${geminiRes.status} ${await geminiRes.text()}`);
 
-    const rawOutput = interaction.output_text?.trim();
+    const rawOutput = outputText((await geminiRes.json()) as Interaction);
     if (!rawOutput) {
-      return NextResponse.json(
+      return Response.json(
         {
           error:
             'Teks tidak dapat terbaca dari gambar tersebut. Pastikan foto struk terang dan tidak buram.',
@@ -240,7 +264,7 @@ export async function POST(req: NextRequest) {
     const tax = Math.max(0, Math.round(Number(data.tax) || 0));
     const discount = Math.max(0, Math.round(Number(data.discount) || 0));
 
-    return NextResponse.json({
+    return Response.json({
       merchant: String(data.merchant ?? '').trim().slice(0, 100) || 'Toko Tidak Terbaca',
       title: String(data.title ?? '').trim().slice(0, 120) || 'Pembelian dari Struk',
       location: rawLocation.slice(0, 160),
@@ -261,16 +285,16 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     if (message.includes('API_KEY_INVALID') || message.includes('PERMISSION_DENIED')) {
-      return NextResponse.json(
+      return Response.json(
         {
           error:
-            'Kunci API Gemini tidak valid atau belum aktif. Periksa panel Settings > Secrets.',
+            'Kunci API Gemini tidak valid atau belum aktif. Periksa GEMINI_API_KEY di pengaturan server.',
         },
         { status: 403 }
       );
     }
     if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
-      return NextResponse.json(
+      return Response.json(
         {
           error:
             'Batas kuota pemindaian sementara tercapai. Silakan coba lagi beberapa saat lagi.',
@@ -279,7 +303,7 @@ export async function POST(req: NextRequest) {
       );
     }
     console.error('OCR route error:', message);
-    return NextResponse.json(
+    return Response.json(
       {
         error:
           'Gagal membaca teks struk. Coba unggah gambar yang lebih jelas dengan pencahayaan cukup.',

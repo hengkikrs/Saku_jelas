@@ -1,4 +1,4 @@
-// Membuka SakuJelas ke internet lewat Cloudflare Quick Tunnel (tanpa akun).
+// Membuka CuanChill ke internet lewat Cloudflare Quick Tunnel (tanpa akun).
 //   bun run tunnel            build produksi lalu buka tunnel
 //   bun run tunnel -- --dev   mode dev, perubahan kode langsung terlihat
 // Port bisa diganti dengan variabel PORT.
@@ -92,7 +92,7 @@ if (!ready) {
     if (url && !connected && /Registered tunnel connection/.test(log)) {
       connected = true;
       console.log(`
-SakuJelas bisa dibuka di:
+CuanChill bisa dibuka di:
   ${url}
 
 Siapa pun yang punya link ini bisa membukanya, termasuk memakai kuota pemindai struk Anda.

@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { btnPrimary } from './ui';
 
 interface State {
   hasError: boolean;
@@ -42,7 +43,7 @@ export class ErrorBoundary extends React.Component<
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center p-6 bg-canvas">
-          <div className="max-w-md w-full bg-surface border border-line rounded-2xl p-6 text-center space-y-4">
+          <div className="max-w-md w-full bg-surface border-2 border-edge shadow-card rounded-2xl p-6 text-center space-y-4">
             <div className="w-12 h-12 rounded-xl bg-out-soft text-out flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
@@ -58,7 +59,7 @@ export class ErrorBoundary extends React.Component<
                 this.setState({ hasError: false, message: '' });
                 window.location.reload();
               }}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-brand hover:bg-brand-strong text-white text-sm font-medium transition-colors"
+              className={btnPrimary}
             >
               <RotateCcw className="w-4 h-4" />
               Muat Ulang Halaman

@@ -296,9 +296,9 @@ export function OcrScannerView({
                   : 'border-line-strong bg-sunken'
               }`}
             >
-              <div className="w-14 h-14 rounded-xl bg-brand-soft text-brand-ink flex items-center justify-center mx-auto">
-                <ScanLine className="w-6 h-6" />
-              </div>
+              <span aria-hidden="true" className="block text-6xl leading-none">
+                📸
+              </span>
               <div className="space-y-1">
                 <p className="text-sm font-medium text-ink">
                   Tarik foto struk ke sini
@@ -328,7 +328,7 @@ export function OcrScannerView({
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="relative rounded-xl overflow-hidden border border-line bg-sunken-strong">
+              <div className="relative rounded-xl overflow-hidden border-2 border-line-strong bg-sunken-strong">
                 {/* eslint-disable-next-line @next/next/no-img-element -- supports local blob: URLs from File/camera uploads */}
                 <img
                   src={previewUrl}
@@ -380,7 +380,7 @@ export function OcrScannerView({
                   type="button"
                   disabled={scanning}
                   onClick={() => void handleSampleClick(sample.url, sample.mimeType)}
-                  className="flex items-center gap-3 rounded-xl border border-line p-2.5 text-left transition-colors hover:border-brand-ink disabled:opacity-50"
+                  className="flex items-center gap-3 rounded-xl border-2 border-line-strong p-2.5 text-left transition-colors hover:border-brand-ink disabled:opacity-50"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- gambar mini statis dari public/ */}
                   <img
@@ -405,7 +405,7 @@ export function OcrScannerView({
             description="Periksa angka dan lokasinya sebelum disimpan."
             action={
               ocrResult && (
-                <span className="rounded-md bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-ink">
+                <span className="rounded-full bg-warn-soft px-3 py-1 text-sm font-bold text-warn">
                   Keyakinan: {ocrResult.confidence}
                 </span>
               )
@@ -415,7 +415,7 @@ export function OcrScannerView({
           {scanError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-out-soft border border-out/30 text-sm text-out"
+              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-out-soft border-2 border-out/30 text-sm text-out"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{scanError}</span>
@@ -425,7 +425,7 @@ export function OcrScannerView({
           {saveNotice && (
             <div
               role="status"
-              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-brand-soft border border-line-strong text-sm text-in"
+              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-in-soft border-2 border-in/30 text-sm text-in"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{saveNotice}</span>
@@ -433,7 +433,7 @@ export function OcrScannerView({
           )}
 
           {!ocrResult && !scanning ? (
-            <div className="py-12 px-4 text-center border border-dashed border-line rounded-xl space-y-2">
+            <div className="py-12 px-4 text-center border-2 border-dashed border-line-strong rounded-xl space-y-2">
               <p className="text-sm font-medium text-ink-2">
                 Belum ada struk yang dibaca
               </p>
