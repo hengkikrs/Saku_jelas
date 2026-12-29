@@ -167,7 +167,7 @@ export default function SpendingMap({ ref, places, zones, mode, selectedKey, onS
     };
     const capybara = () => {
       const img = document.createElement('img');
-      img.src = '/mascot/kepala.webp';
+      img.src = '/stiker/kepala.webp';
       img.alt = '';
       img.className = 'map-pin-capy';
       return img;

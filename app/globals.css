@@ -8,14 +8,14 @@
  */
 :root {
   color-scheme: light;
-  --canvas: #f7ead3;
-  --surface: #fefaee;
-  --sunken: #fcedd5;
+  --canvas: #f6efe2;
+  --surface: #fffbf2;
+  --sunken: #f8ecd6;
   --sunken-strong: #ecdfc8;
   --line: #e5d3b6;
   --line-strong: #bfa27c;
   --edge: #ae9069;
-  --shadow: #dfc9a7;
+  --shadow: #dccbb0;
 
   --ink: #231f1c;
   --ink-2: #51453b;
@@ -27,13 +27,13 @@
   --brand-soft: #e2ebe9;
 
   /* Tombol utama dan kartu berwarna: teksnya selalu --on-tint */
-  --cta: #f3c063;
-  --cta-strong: #ecb24a;
-  --cta-edge: #b87d27;
+  --cta: #ecb955;
+  --cta-strong: #e2aa40;
+  --cta-edge: #ad7624;
   --sage: #90b799;
   --sage-edge: #64906f;
-  --terra: #dd7f60;
-  --terra-edge: #ad5237;
+  --terra: #d58064;
+  --terra-edge: #a4533b;
   --on-tint: #231a12;
 
   --in: #2a7148;
@@ -322,15 +322,14 @@
   color: #3a2c20;
 }
 
-/* ---------- Kapibara 3D ---------- */
+/* ---------- Stiker kapibara ---------- */
 .mascot {
   transform-origin: 50% 100%;
-  filter: drop-shadow(0 5px 4px rgb(70 40 15 / 0.28));
   animation: mascot-breathe 3.6s ease-in-out infinite;
 }
 @keyframes mascot-breathe {
   50% {
-    transform: scale(1.012, 0.978);
+    transform: rotate(1deg) scale(1.008, 0.985);
   }
 }
 

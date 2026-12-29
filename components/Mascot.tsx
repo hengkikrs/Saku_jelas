@@ -3,20 +3,20 @@ import type { GoalColor } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /**
- * Kapibara CuanChill: hasil render model 3D (public/mascot). Ukuran asli dicantumkan
- * supaya halaman tidak bergeser saat gambar selesai dimuat.
+ * Kapibara CuanChill: stiker bergaris tinta cokelat dengan bingkai krem (public/stiker).
+ * Ukuran asli dicantumkan supaya halaman tidak bergeser saat gambar selesai dimuat.
  */
 const POSES = {
-  santai: [613, 560],
-  jelajah: [471, 560],
-  struk: [533, 560],
-  mikir: [432, 560],
-  nabung: [503, 560],
-  raja: [507, 560],
-  investasi: [576, 560],
-  bokek: [523, 560],
-  target: [718, 524],
-  kopi: [414, 560],
+  santai: [415, 600],
+  jelajah: [427, 600],
+  struk: [407, 600],
+  mikir: [406, 600],
+  nabung: [484, 600],
+  raja: [443, 600],
+  investasi: [558, 600],
+  bokek: [388, 600],
+  target: [565, 600],
+  kopi: [388, 600],
 } as const;
 
 export type MascotPose = keyof typeof POSES;
@@ -27,7 +27,7 @@ export function Mascot({ pose, className }: { pose: MascotPose; className?: stri
   return (
     // eslint-disable-next-line @next/next/no-img-element -- WebP kecil yang sudah dioptimalkan
     <img
-      src={`/mascot/${pose}.webp`}
+      src={`/stiker/${pose}.webp`}
       width={width}
       height={height}
       alt=""
@@ -37,14 +37,14 @@ export function Mascot({ pose, className }: { pose: MascotPose; className?: stri
   );
 }
 
-/** Celengan mengkilap untuk kantong tabungan, satu warna per kantong. */
+/** Stiker celengan untuk kantong tabungan, satu warna per kantong. */
 export function PiggyBank({ color, className }: { color: GoalColor; className?: string }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element -- WebP kecil yang sudah dioptimalkan
     <img
-      src={`/mascot/pig-${color}.webp`}
-      width={183}
-      height={240}
+      src={`/stiker/pig-${color}.webp`}
+      width={242}
+      height={280}
       alt=""
       loading="lazy"
       draggable={false}
@@ -59,12 +59,12 @@ export function LogoMark({ className }: { className?: string }) {
     <span
       aria-hidden="true"
       className={cn(
-        'flex h-14 w-14 items-end justify-center overflow-hidden rounded-full border-2 border-brand-strong bg-[#a5cbaa]',
+        'flex h-14 w-14 items-end justify-center overflow-hidden rounded-full border-2 border-brand-strong bg-[#a9c8ac]',
         className
       )}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- WebP kecil yang sudah dioptimalkan */}
-      <img src="/mascot/logo.webp" width={265} height={260} alt="" draggable={false} className="h-[94%] w-auto max-w-none" />
+      <img src="/stiker/logo.webp" width={222} height={280} alt="" draggable={false} className="h-[94%] w-auto max-w-none" />
     </span>
   );
 }

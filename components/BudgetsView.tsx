@@ -52,8 +52,8 @@ interface BudgetsViewProps {
 const GOAL_COLOR: Record<GoalColor, string> = {
   teal: '#90b799',
   sky: '#6d9dbd',
-  amber: '#f3c063',
-  rose: '#dd7f60',
+  amber: '#ecb955',
+  rose: '#d58064',
   slate: '#b9aa95',
 };
 

@@ -171,7 +171,7 @@ export function OverviewView({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-6 lg:col-span-2">
           <Card className="flex items-center gap-4 py-4 sm:gap-6 sm:py-4">
-            <Mascot pose={pose} className="h-24 shrink-0 sm:-my-1 sm:h-36" />
+            <Mascot pose={pose} className="h-28 shrink-0 sm:-my-1 sm:h-40" />
             <div className="min-w-0 flex-1">
               <h2 className="text-base font-medium text-ink-2 sm:text-xl">Isi saku periode ini</h2>
               <FitText max={42} className="font-display leading-tight font-semibold text-ink">

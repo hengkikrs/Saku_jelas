@@ -86,18 +86,19 @@ function SuccessInner({ saved, onClose, onAddMore }: SuccessDialogProps & { save
         <div className="relative bg-cta pt-4">
           <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
             {COINS.map((left, i) => (
-              <span
+              // eslint-disable-next-line @next/next/no-img-element -- WebP kecil yang sudah dioptimalkan
+              <img
                 key={left}
+                src={i % 3 === 2 ? '/stiker/bintang.webp' : '/stiker/koin.webp'}
+                alt=""
                 className="coin-fall"
-                style={{ left: `${left}%`, animationDelay: `${(i * 0.37) % 1.9}s`, fontSize: 14 + (i % 3) * 5 }}
-              >
-                {i % 3 === 2 ? '✨' : '🪙'}
-              </span>
+                style={{ left: `${left}%`, animationDelay: `${(i * 0.37) % 1.9}s`, width: 24 + (i % 3) * 5 }}
+              />
             ))}
           </div>
           <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcSet="/mascot/gajian.webp" />
-            <img src="/mascot/gajian-lompat.webp" alt="Kapibara melompat gembira di antara koin" className="relative mx-auto h-56 w-auto" />
+            <source media="(prefers-reduced-motion: reduce)" srcSet="/stiker/gajian.webp" />
+            <img src="/stiker/gajian-lompat.webp" alt="Kapibara melompat gembira di antara koin" className="relative mx-auto h-56 w-auto" />
           </picture>
           <IconButton
             aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'}

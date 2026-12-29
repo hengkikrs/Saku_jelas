@@ -28,15 +28,15 @@ export const labelClass = 'mb-1.5 block text-sm font-bold text-ink-2';
 
 const CATEGORY_STYLE: Record<Category, { color: string; emoji: string }> = {
   'Makanan & Minuman': { color: '#90b799', emoji: '🍔' },
-  'Belanja Harian': { color: '#dd7f60', emoji: '🛒' },
-  Transportasi: { color: '#f3c063', emoji: '🛵' },
+  'Belanja Harian': { color: '#d58064', emoji: '🛒' },
+  Transportasi: { color: '#ecb955', emoji: '🛵' },
   'Tagihan & Utilitas': { color: '#7fb0bd', emoji: '🧾' },
   Kesehatan: { color: '#e79aa0', emoji: '💊' },
   Hiburan: { color: '#a88bb5', emoji: '🎮' },
   Pendidikan: { color: '#b48a5e', emoji: '📚' },
   'Tempat Tinggal': { color: '#4a7290', emoji: '🏠' },
   'Gaji & Usaha': { color: '#90b799', emoji: '💰' },
-  'Investasi & Bonus': { color: '#f3c063', emoji: '📈' },
+  'Investasi & Bonus': { color: '#ecb955', emoji: '📈' },
   Lainnya: { color: '#b9aa95', emoji: '📦' },
 };
 

@@ -147,7 +147,7 @@ export function AppShell() {
 
   const handleOpenAdd = () => {
     // Gambar popup diunduh lebih dulu supaya langsung muncul saat data tersimpan
-    new Image().src = '/mascot/gajian-lompat.webp';
+    new Image().src = '/stiker/gajian-lompat.webp';
     setSaved(null);
     setEditingTx(null);
     setModalOpen(true);
@@ -439,7 +439,7 @@ export function AppShell() {
               <p className="mt-0.5 text-[15px] text-ink-2 sm:text-base">{page.subtitle}</p>
             </div>
             {page.pose && (
-              <Mascot pose={page.pose} className="no-print -mb-1 h-20 shrink-0 sm:h-28" />
+              <Mascot pose={page.pose} className="no-print -mb-1 h-20 shrink-0 sm:h-32" />
             )}
           </div>
 
