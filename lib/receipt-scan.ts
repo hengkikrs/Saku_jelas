@@ -61,11 +61,15 @@ export function warmScanner() {
   void startEngine().catch(() => {});
 }
 
+/** Pemindaian terakhir; selesai (tanpa galat) saat tidak lagi memakai mesin baca. */
+let lastScan: Promise<unknown> = Promise.resolve();
+
 /** Lepas memori mesin baca saat halaman pindai ditutup. */
 export function stopScanner() {
   const old = engine;
   engine = null;
-  void old?.then((w) => w.terminate()).catch(() => {});
+  // Mesin yang dimatikan di tengah pekerjaan melempar galat, jadi tunggu pemindaiannya berhenti
+  void Promise.all([old, lastScan]).then(([worker]) => worker?.terminate()).catch(() => {});
 }
 
 interface Segment {
@@ -131,7 +135,13 @@ const legible = (lines: ReceiptLine[]) =>
   lines.filter((l) => l.conf > 60).reduce((n, l) => n + l.text.replace(/[^a-z0-9]/gi, '').length, 0);
 const TOO_FEW = 22;
 
-export async function scanReceipt(photo: Blob, onProgress: (p: ScanProgress) => void): Promise<ReceiptReading> {
+export function scanReceipt(photo: Blob, onProgress: (p: ScanProgress) => void): Promise<ReceiptReading> {
+  const scan = runScan(photo, onProgress);
+  lastScan = scan.catch(() => {});
+  return scan;
+}
+
+async function runScan(photo: Blob, onProgress: (p: ScanProgress) => void): Promise<ReceiptReading> {
   let message = 'Menyiapkan pembaca struk...';
   let from = 0;
   let span = 0.3;
@@ -141,11 +151,16 @@ export async function scanReceipt(photo: Blob, onProgress: (p: ScanProgress) => 
     if (status === 'recognizing text') onProgress({ message, ratio: from + span * progress });
     else if (status === 'loading language traineddata') onProgress({ message, ratio: 0.1 + 0.15 * progress });
   };
+  const loading = startEngine();
+  const mine = engine;
+  const stopIfClosed = () => {
+    if (engine !== mine) throw new ScanError('Pembacaan struk dihentikan.');
+  };
   const [image, worker] = await Promise.all([
     createImageBitmap(photo).catch(() => {
       throw new ScanError('Foto ini tidak bisa dibuka. Gunakan gambar JPG, PNG, atau WebP.');
     }),
-    startEngine().catch(() => {
+    loading.catch(() => {
       throw new ScanError('Pembaca struk gagal diunduh. Periksa koneksi internet Anda, lalu coba lagi.');
     }),
   ]);
@@ -156,11 +171,13 @@ export async function scanReceipt(photo: Blob, onProgress: (p: ScanProgress) => 
       from = [0.3, 0.65, 0.85][i];
       span = [0.35, 0.2, 0.15][i];
       onProgress({ message, ratio: from });
+      stopIfClosed();
       passes.push(await readPass(worker, image, { ...pass, turn }));
       if (i === 0 && legible(passes[0]) < TOO_FEW) {
         message = 'Mencari arah foto yang benar...';
         let best = Math.max(TOO_FEW, legible(passes[0]) * 2);
         for (const angle of [90, 270, 180]) {
+          stopIfClosed();
           const turned = await readPass(worker, image, { ...pass, turn: angle });
           if (legible(turned) <= best) continue;
           best = legible(turned);
