@@ -177,6 +177,8 @@ export interface OcrReceiptResult {
   items: OcrLineItem[];
   rawText: string;
   confidence: 'tinggi' | 'sedang' | 'rendah';
+  /** Isian yang tidak terbaca dan perlu dilengkapi pengguna */
+  missing: ('total' | 'merchant' | 'date')[];
 }
 
 export type AppTab =

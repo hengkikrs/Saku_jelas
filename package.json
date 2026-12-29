@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/siapkan-ocr.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/siapkan-ocr.mjs",
     "build": "NODE_ENV=production next build",
     "start": "next start",
     "tunnel": "node scripts/tunnel.mjs",
@@ -11,11 +13,12 @@
     "clean": "next clean",
     "build:cloudflare": "node scripts/build-cloudflare.mjs",
     "deploy:workers": "bun run build:cloudflare && bunx wrangler@4 deploy",
-    "deploy:pages": "bun run build:cloudflare && bunx wrangler@4 pages deploy dist/pages --project-name=cuanchill --branch=main"
+    "deploy:pages": "bun run build:cloudflare && bunx wrangler@4 pages deploy out --project-name=cuanchill --branch=main"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@hookform/resolvers": "^5.2.1",
+    "@tesseract.js-data/eng": "^1.0.0",
     "autoprefixer": "^10.4.21",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
@@ -28,7 +31,8 @@
     "react": "^19.2.1",
     "react-dom": "^19.2.1",
     "recharts": "^3.11.3",
-    "tailwind-merge": "^3.3.1"
+    "tailwind-merge": "^3.3.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.1.11",

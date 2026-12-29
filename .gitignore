@@ -3,6 +3,7 @@ node_modules/
 coverage/
 out/
 dist/
+public/ocr/
 .wrangler/
 .DS_Store
 *.log

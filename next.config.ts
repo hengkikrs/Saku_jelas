@@ -1,11 +1,9 @@
 import type {NextConfig} from 'next';
 
-// Build Cloudflare memakai ekspor statis. File `route.api.ts` hanya dikenali di
-// build biasa; di Cloudflare tugasnya diambil alih oleh worker/index.ts.
+// Build Cloudflare memakai ekspor statis
 const isCloudflareBuild = process.env.BUILD_TARGET === 'cloudflare';
 
 const nextConfig: NextConfig = {
-  pageExtensions: isCloudflareBuild ? ['tsx', 'ts'] : ['tsx', 'ts', 'api.ts'],
   reactStrictMode: true,
   // Selalu diisi supaya sambungan ke emulator (lib/firebase.ts) terbuang dari build biasa
   env: {NEXT_PUBLIC_FIREBASE_EMULATOR: process.env.NEXT_PUBLIC_FIREBASE_EMULATOR ?? ''},

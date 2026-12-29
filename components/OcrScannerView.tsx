@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Camera,
@@ -23,6 +23,7 @@ import {
 } from '@/lib/types';
 import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
 import { shrinkPhoto } from '@/lib/photos';
+import { ScanError, scanReceipt, stopScanner, warmScanner, type ScanProgress } from '@/lib/receipt-scan';
 import { ACCOUNT_KINDS, MAIN_ACCOUNT } from '@/lib/accounts';
 import { AccountSelect } from './AccountSelect';
 import { Ikon } from './Ikon';
@@ -42,27 +43,26 @@ const SAMPLE_RECEIPTS = [
     label: 'Struk kopi',
     subtitle: 'Kopi Nusantara Kemang',
     url: '/images/sample-struk-kopi.jpg',
-    mimeType: 'image/jpeg' as const,
   },
   {
     label: 'Struk belanja',
     subtitle: 'Pasar Segar Menteng',
     url: '/images/sample-struk-belanja.jpg',
-    mimeType: 'image/jpeg' as const,
   },
 ];
 
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result ?? '');
-      const base64 = result.includes(',') ? result.split(',')[1] : result;
-      resolve(base64);
-    };
-    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
-    reader.readAsDataURL(blob);
-  });
+const FIELD_NAMES = { total: 'total bayar', merchant: 'nama toko', date: 'tanggal' };
+
+/** Apa yang perlu dilihat pengguna sebelum menyimpan; null bila semuanya terbaca jelas. */
+function reviewHint({ missing, confidence, total }: OcrReceiptResult): string | null {
+  const notes: string[] = [];
+  if (missing.length) {
+    const names = missing.map((m) => FIELD_NAMES[m]);
+    const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} dan ${names.at(-1)}` : names[0];
+    notes.push(`${list[0].toUpperCase()}${list.slice(1)} belum terbaca, jadi isi sendiri.`);
+  }
+  if (total && confidence !== 'tinggi') notes.push('Total kurang jelas di foto. Cocokkan dengan struknya.');
+  return notes.join(' ') || null;
 }
 
 export function OcrScannerView({
@@ -70,10 +70,12 @@ export function OcrScannerView({
 }: OcrScannerViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const resultRef = useRef<HTMLElement | null>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [scanning, setScanning] = useState(false);
+  const [progress, setProgress] = useState<ScanProgress | null>(null);
+  const scanning = progress !== null;
   const [scanError, setScanError] = useState<string | null>(null);
   const [ocrResult, setOcrResult] = useState<OcrReceiptResult | null>(null);
   const [showRawText, setShowRawText] = useState(false);
@@ -94,6 +96,16 @@ export function OcrScannerView({
   const [date, setDate] = useState(getTodayDateStr());
   const [time, setTime] = useState('12:00');
   const [notes, setNotes] = useState('');
+
+  useEffect(() => stopScanner, []);
+
+  // Di HP hasilnya berada di bawah foto, jadi bawa pengguna ke sana
+  useEffect(() => {
+    const card = resultRef.current;
+    if (ocrResult && card && card.getBoundingClientRect().top > window.innerHeight * 0.6) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [ocrResult]);
 
   const applyOcrData = (data: OcrReceiptResult) => {
     setOcrResult(data);
@@ -118,84 +130,46 @@ export function OcrScannerView({
     );
   };
 
-  const runOcr = async (
-    base64: string,
-    mimeType: 'image/jpeg' | 'image/png' | 'image/webp'
-  ) => {
-    setScanning(true);
+  const scan = async (photo: Blob) => {
+    setProgress({ message: 'Menyiapkan pembaca struk...', ratio: 0 });
     setScanError(null);
     setSaveNotice(null);
     setOcrResult(null);
-
     try {
-      const res = await fetch('/api/ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64: base64, mimeType }),
-      });
-      const payload = (await res.json()) as OcrReceiptResult & { error?: string };
-
-      if (!res.ok) {
-        setScanError(
-          payload.error ||
-            'Gagal membaca struk. Pastikan gambar jelas dan coba kembali.'
-        );
-        return;
-      }
-
-      applyOcrData(payload);
-    } catch {
+      setReceipt(await shrinkPhoto(photo).catch(() => null));
+      applyOcrData(await scanReceipt(photo, setProgress));
+    } catch (err) {
       setScanError(
-        'Tidak dapat terhubung ke layanan pemindai struk. Periksa koneksi internet Anda.'
+        err instanceof ScanError ? err.message : 'Foto ini gagal dibaca. Coba lagi, atau catat manual lewat tombol Catat.'
       );
     } finally {
-      setScanning(false);
+      setProgress(null);
     }
   };
 
-  const handleFile = async (file: File) => {
-    const allowed = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!allowed.includes(file.type)) {
-      setScanError('Format file belum didukung. Gunakan foto JPG, PNG, atau WebP.');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      setScanError('Ukuran foto terlalu besar. Maksimal 5 MB agar cepat diproses.');
-      return;
-    }
-
-    const objectUrl = URL.createObjectURL(file);
-    setPreviewUrl((old) => {
-      if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
-      return objectUrl;
-    });
-
-    try {
-      setReceipt(await shrinkPhoto(file).catch(() => null));
-      const base64 = await blobToBase64(file);
-      await runOcr(base64, file.type as 'image/jpeg' | 'image/png' | 'image/webp');
-    } catch {
-      setScanError('Gagal memproses file foto. Silakan pilih gambar lain.');
-    }
-  };
-
-  const handleSampleClick = async (url: string, mimeType: 'image/jpeg') => {
+  const showPreview = (url: string) =>
     setPreviewUrl((old) => {
       if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
       return url;
     });
-    setScanError(null);
-    setSaveNotice(null);
 
+  const handleFile = (file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setScanError('File ini bukan foto. Gunakan gambar JPG, PNG, atau WebP.');
+      return;
+    }
+    showPreview(URL.createObjectURL(file));
+    void scan(file);
+  };
+
+  const handleSampleClick = async (url: string) => {
+    showPreview(url);
     try {
       const res = await fetch(url);
-      if (!res.ok) throw new Error('Sample image unavailable');
-      const blob = await res.blob();
-      setReceipt(await shrinkPhoto(blob).catch(() => null));
-      const base64 = await blobToBase64(blob);
-      await runOcr(base64, mimeType);
+      if (!res.ok) throw new Error(String(res.status));
+      await scan(await res.blob());
     } catch {
-      setScanError('Gagal memuat foto struk contoh. Silakan unggah foto dari perangkat Anda.');
+      setScanError('Gagal memuat foto struk contoh. Silakan pilih foto dari perangkat Anda.');
     }
   };
 
@@ -254,6 +228,8 @@ export function OcrScannerView({
     }
   };
 
+  const hint = ocrResult && reviewHint(ocrResult);
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -271,7 +247,7 @@ export function OcrScannerView({
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void handleFile(file);
+              if (file) handleFile(file);
               e.target.value = '';
             }}
           />
@@ -283,7 +259,7 @@ export function OcrScannerView({
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
-              if (file) void handleFile(file);
+              if (file) handleFile(file);
               e.target.value = '';
             }}
           />
@@ -299,7 +275,7 @@ export function OcrScannerView({
                 e.preventDefault();
                 setDragging(false);
                 const file = e.dataTransfer.files?.[0];
-                if (file) void handleFile(file);
+                if (file) handleFile(file);
               }}
               className={`border-2 border-dashed rounded-2xl p-8 text-center transition-colors space-y-4 ${
                 dragging
@@ -313,13 +289,16 @@ export function OcrScannerView({
                   Tarik foto struk ke sini
                 </p>
                 <p className="text-xs text-ink-3">
-                  Mendukung JPG, PNG, atau WebP (maks. 5 MB)
+                  Foto dibaca di perangkat ini dan tidak dikirim ke mana pun.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    warmScanner();
+                    fileInputRef.current?.click();
+                  }}
                   className={btnPrimary}
                 >
                   <Upload className="w-3.5 h-3.5" />
@@ -327,7 +306,10 @@ export function OcrScannerView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={() => {
+                    warmScanner();
+                    cameraInputRef.current?.click();
+                  }}
                   className={btnSecondary}
                 >
                   <Camera className="w-3.5 h-3.5" />
@@ -345,13 +327,25 @@ export function OcrScannerView({
                   referrerPolicy="no-referrer"
                   className="w-full max-h-[420px] object-contain mx-auto"
                 />
-                {scanning && (
-                  <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2.5 text-white p-4 text-center">
-                    <Loader2 className="w-7 h-7 animate-spin" />
-                    <p className="text-sm font-medium">Membaca teks dari struk...</p>
-                    <p className="text-xs text-white/85">
-                      Mendeteksi merchant, item, lokasi, dan total pembayaran
-                    </p>
+                {progress && (
+                  <div
+                    role="status"
+                    className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/65 p-4 text-center text-white"
+                  >
+                    <p className="text-sm font-bold">{progress.message}</p>
+                    <div
+                      role="progressbar"
+                      aria-label="Kemajuan membaca struk"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(progress.ratio * 100)}
+                      className="h-3 w-48 max-w-full overflow-hidden rounded-full border-2 border-white/80"
+                    >
+                      <div
+                        className="h-full bg-white transition-[width] duration-300"
+                        style={{ width: `${Math.max(4, progress.ratio * 100)}%` }}
+                      />
+                    </div>
                   </div>
                 )}
               </div>
@@ -388,7 +382,7 @@ export function OcrScannerView({
                   key={sample.url}
                   type="button"
                   disabled={scanning}
-                  onClick={() => void handleSampleClick(sample.url, sample.mimeType)}
+                  onClick={() => void handleSampleClick(sample.url)}
                   className="flex items-center gap-3 rounded-xl border-2 border-line-strong p-2.5 text-left transition-colors hover:border-brand-ink disabled:opacity-50"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- gambar mini statis dari public/ */}
@@ -408,7 +402,7 @@ export function OcrScannerView({
         </Card>
 
         {/* Right: OCR Extracted Review Form */}
-        <Card className="lg:col-span-7 space-y-5">
+        <Card ref={resultRef} className="scroll-mt-20 space-y-5 lg:col-span-7">
           <SectionHeading
             title="Hasil baca"
             description="Periksa angka dan lokasinya sebelum disimpan."
@@ -438,6 +432,16 @@ export function OcrScannerView({
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{saveNotice}</span>
+            </div>
+          )}
+
+          {hint && !saveNotice && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border-2 border-warn/30 bg-warn-soft p-3.5 text-sm text-warn"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{hint}</span>
             </div>
           )}
 
