@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Calendar, Clock, Grid3X3, MapPin, Pencil, RotateCcw, Store } from 'lucide-react';
+import { Calendar, Clock, Grid3X3, MapPin, RotateCcw } from 'lucide-react';
 import {
   DAY_LABELS,
   HOUR_BLOCKS,
@@ -14,6 +14,16 @@ import {
   formatRupiah,
 } from '@/lib/finance-utils';
 import type { District, TransactionItem } from '@/lib/types';
+import {
+  Card,
+  HeatLegend,
+  SectionHeading,
+  Segmented,
+  TransactionRow,
+  btnSecondary,
+  heatClass,
+  heatLevel,
+} from './ui';
 
 type HeatmapMode = 'location' | 'calendar' | 'time' | 'matrix';
 
@@ -36,37 +46,6 @@ const ZONE_COORDS: Record<District, { x: number; y: number; short: string }> = {
   'Online & Digital': { x: 520, y: 82, short: 'Online / Digital' },
   Lainnya: { x: 96, y: 300, short: 'Lainnya' },
 };
-
-function getHeatColor(intensity: number): string {
-  if (intensity <= 0) return 'rgba(148, 163, 184, 0.14)';
-  if (intensity < 0.25) return '#CCFBF1';
-  if (intensity < 0.5) return '#5EEAD4';
-  if (intensity < 0.75) return '#14B8A6';
-  return '#0F766E';
-}
-
-function getHeatClass(intensity: number): string {
-  if (intensity <= 0) return 'bg-slate-100 dark:bg-slate-800/60 text-slate-400';
-  if (intensity < 0.25) return 'bg-teal-100 dark:bg-teal-950/60 text-teal-950 dark:text-teal-200';
-  if (intensity < 0.5) return 'bg-teal-300 dark:bg-teal-800/80 text-teal-950 dark:text-teal-50';
-  if (intensity < 0.75) return 'bg-teal-500 text-white';
-  return 'bg-[#0F766E] text-white';
-}
-
-function getCalendarLevelClass(level: 0 | 1 | 2 | 3 | 4): string {
-  switch (level) {
-    case 4:
-      return 'bg-[#0F766E] text-white border-[#0D9488]';
-    case 3:
-      return 'bg-teal-500 text-white border-teal-500';
-    case 2:
-      return 'bg-teal-300 dark:bg-teal-800 text-teal-950 dark:text-teal-50 border-teal-300 dark:border-teal-700';
-    case 1:
-      return 'bg-teal-100 dark:bg-teal-950 text-teal-900 dark:text-teal-200 border-teal-200 dark:border-teal-900';
-    default:
-      return 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 border-slate-200/70 dark:border-slate-700/60';
-  }
-}
 
 export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
   const [mode, setMode] = useState<HeatmapMode>('location');
@@ -149,7 +128,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
         `${DAY_LABELS[selectedTimeCell.dayIndex]} jam ${HOUR_BLOCKS[selectedTimeCell.blockIndex].label}`
       );
     }
-    return parts.join(' · ');
+    return parts.join(', ');
   }, [
     selectedDistrict,
     selectedCategory,
@@ -170,148 +149,85 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
   return (
     <div className="space-y-6">
       {/* Summary Insights Strip */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Wilayah Paling Sering
-          </p>
-          <p className="text-lg font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100 mt-1 truncate">
-            {topDistrict?.district ?? 'Belum ada data'}
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
-            {topDistrict
-              ? `${formatRupiah(topDistrict.amount)} · ${topDistrict.count} transaksi`
-              : 'Tambahkan lokasi pada transaksi'}
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Toko / Tempat Teratas
-          </p>
-          <p className="text-lg font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100 mt-1 truncate">
-            {topMerchant?.merchant ?? 'Belum ada data'}
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
-            {topMerchant
-              ? `${formatRupiah(topMerchant.amount)} · ${topMerchant.count} kali bayar`
-              : 'Mulai catat pengeluaran harian'}
-          </p>
-        </div>
-
-        <div className="bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Waktu Pengeluaran Tertinggi
-          </p>
-          <p className="text-lg font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100 mt-1">
-            {peakTime
-              ? `${DAY_LABELS[peakTime.dayIndex]}, ${HOUR_BLOCKS[peakTime.blockIndex].label}`
-              : 'Belum ada data'}
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono tabular-nums">
-            {peakTime
-              ? `${formatRupiah(peakTime.amount)} · ${peakTime.count} transaksi`
-              : 'Waktu tercatat otomatis dari struk'}
-          </p>
-        </div>
-      </section>
+      <Card className="p-0 sm:p-0">
+        <dl className="grid divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
+          {[
+            {
+              label: 'Wilayah teratas',
+              value: topDistrict?.district,
+              note: topDistrict
+                ? `${formatRupiah(topDistrict.amount)} dari ${topDistrict.count} transaksi`
+                : 'Isi wilayah saat mencatat transaksi',
+            },
+            {
+              label: 'Tempat teratas',
+              value: topMerchant?.merchant,
+              note: topMerchant
+                ? `${formatRupiah(topMerchant.amount)} dari ${topMerchant.count} kali bayar`
+                : 'Catat pengeluaran harian Anda',
+            },
+            {
+              label: 'Waktu paling boros',
+              value: peakTime
+                ? `${DAY_LABELS[peakTime.dayIndex]}, ${HOUR_BLOCKS[peakTime.blockIndex].label}`
+                : undefined,
+              note: peakTime
+                ? `${formatRupiah(peakTime.amount)} dari ${peakTime.count} transaksi`
+                : 'Isi jam saat mencatat transaksi',
+            },
+          ].map((item) => (
+            <div key={item.label} className="min-w-0 px-5 py-4 sm:px-6 sm:py-5">
+              <dt className="text-sm text-ink-3">{item.label}</dt>
+              <dd className="mt-0.5 truncate text-lg font-bold text-ink">
+                {item.value ?? 'Belum ada data'}
+              </dd>
+              <dd className="text-sm text-ink-3 tabular-nums">{item.note}</dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
 
       {/* Main Heatmap Panel */}
-      <section className="bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100">
-              Peta Kepadatan Pembayaran
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Klik area, kotak hari, jam, atau toko mana saja untuk melihat daftar transaksinya di bawah.
-            </p>
-          </div>
-
-          <div
-            className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl w-fit"
-            role="tablist"
-            aria-label="Jenis peta pengeluaran"
-          >
-            {(
-              [
-                { id: 'location', label: 'Wilayah & Peta', icon: MapPin },
+      <Card className="space-y-5">
+        <SectionHeading
+          title="Sebaran pengeluaran"
+          description="Pilih area, tanggal, atau jam untuk melihat transaksinya di bawah."
+          action={
+            <Segmented
+              label="Jenis peta pengeluaran"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { id: 'location', label: 'Wilayah', icon: MapPin },
                 { id: 'calendar', label: 'Kalender', icon: Calendar },
-                { id: 'time', label: 'Hari & Jam', icon: Clock },
-                { id: 'matrix', label: 'Kategori × Area', icon: Grid3X3 },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              const active = mode === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setMode(tab.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-white dark:bg-[#111923] text-slate-900 dark:text-slate-100 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                { id: 'time', label: 'Jam', icon: Clock },
+                { id: 'matrix', label: 'Kategori', icon: Grid3X3 },
+              ]}
+            />
+          }
+        />
 
         {/* Mode 1: Spatial Map + Ranked District Heat List */}
         {mode === 'location' && (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            <div className="xl:col-span-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-[#F8FAFC] dark:bg-[#0D141C] p-4 flex flex-col">
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-3">
-                <span>Peta Panas Wilayah Transaksi</span>
-                <span className="inline-flex items-center gap-2">
-                  Rendah
-                  <span className="inline-flex gap-1">
-                    <span className="w-3 h-3 rounded-sm bg-teal-100 dark:bg-teal-950" />
-                    <span className="w-3 h-3 rounded-sm bg-teal-300 dark:bg-teal-800" />
-                    <span className="w-3 h-3 rounded-sm bg-teal-500" />
-                    <span className="w-3 h-3 rounded-sm bg-[#0F766E]" />
-                  </span>
-                  Tinggi
-                </span>
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+            <div className="xl:col-span-7 rounded-xl border border-line bg-sunken p-4 flex flex-col">
+              <div className="mb-2 flex justify-end">
+                <HeatLegend />
               </div>
 
-              <div className="relative w-full overflow-hidden rounded-lg aspect-[16/9]">
+              <div className="my-auto overflow-x-auto">
                 <svg
                   viewBox="0 0 640 360"
-                  className="w-full h-full"
+                  className="block aspect-[16/9] w-full min-w-[540px]"
                   role="img"
                   aria-label="Peta panas lokasi pembayaran berdasarkan wilayah"
                 >
                   <defs>
                     <radialGradient id="heatGlow" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stopColor="#0F766E" stopOpacity="0.45" />
-                      <stop offset="60%" stopColor="#14B8A6" stopOpacity="0.16" />
-                      <stop offset="100%" stopColor="#14B8A6" stopOpacity="0" />
+                      <stop offset="0%" stopColor="var(--heat-3)" stopOpacity="0.4" />
+                      <stop offset="100%" stopColor="var(--heat-3)" stopOpacity="0" />
                     </radialGradient>
-                    <radialGradient id="heatGlowWarm" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stopColor="#E11D48" stopOpacity="0.38" />
-                      <stop offset="55%" stopColor="#F43F5E" stopOpacity="0.14" />
-                      <stop offset="100%" stopColor="#F43F5E" stopOpacity="0" />
-                    </radialGradient>
-                    <pattern id="mapGrid" width="40" height="40" patternUnits="userSpaceOnUse">
-                      <path
-                        d="M 40 0 L 0 0 0 40"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="0.6"
-                        className="text-slate-200 dark:text-slate-800"
-                      />
-                    </pattern>
                   </defs>
-
-                  <rect width="640" height="360" fill="url(#mapGrid)" />
 
                   {/* Stylized Jabodetabek ring & corridor lines */}
                   <ellipse
@@ -323,7 +239,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                     stroke="currentColor"
                     strokeWidth="1.2"
                     strokeDasharray="5 5"
-                    className="text-slate-300 dark:text-slate-700"
+                    className="text-line-strong"
                   />
                   <line
                     x1="256"
@@ -333,7 +249,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                     stroke="currentColor"
                     strokeWidth="1"
                     strokeDasharray="3 4"
-                    className="text-slate-300 dark:text-slate-700"
+                    className="text-line-strong"
                   />
                   <line
                     x1="472"
@@ -343,13 +259,13 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                     stroke="currentColor"
                     strokeWidth="1"
                     strokeDasharray="3 4"
-                    className="text-slate-300 dark:text-slate-700"
+                    className="text-line-strong"
                   />
                   <text
                     x="256"
                     y="26"
                     textAnchor="middle"
-                    className="fill-slate-400 dark:fill-slate-500 text-[10px] font-medium"
+                    className="fill-ink-3 text-xs font-medium"
                   >
                     Zona Jabodetabek
                   </text>
@@ -360,10 +276,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                     const isSelected = selectedDistrict === d.district;
                     const glowRadius = d.amount > 0 ? 30 + d.intensity * 62 : 0;
                     const coreRadius = d.amount > 0 ? 11 + d.intensity * 18 : 7;
-                    const fill =
-                      d.intensity >= 0.75
-                        ? '#E11D48'
-                        : getHeatColor(d.intensity);
+                    const level = heatLevel(d.intensity);
 
                     return (
                       <g
@@ -381,42 +294,42 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                             cx={coord.x}
                             cy={coord.y}
                             r={glowRadius}
-                            fill={d.intensity >= 0.75 ? 'url(#heatGlowWarm)' : 'url(#heatGlow)'}
+                            fill="url(#heatGlow)"
                           />
                         )}
                         <circle
                           cx={coord.x}
                           cy={coord.y}
                           r={coreRadius}
-                          fill={d.amount > 0 ? fill : '#CBD5E1'}
-                          stroke={isSelected ? '#0F172A' : '#FFFFFF'}
-                          strokeWidth={isSelected ? 3 : 2}
-                          opacity={d.amount > 0 ? 0.94 : 0.45}
+                          fill={`var(--heat-${level})`}
+                          stroke={isSelected ? 'var(--stitch)' : 'var(--surface)'}
+                          strokeWidth={isSelected ? 4 : 2}
                         />
                         {d.count > 0 && (
                           <text
                             x={coord.x}
                             y={coord.y + 4}
                             textAnchor="middle"
-                            className="fill-white text-[10px] font-mono font-semibold pointer-events-none"
+                            fill={`var(--heat-ink-${level})`}
+                            className="pointer-events-none text-xs font-bold"
                           >
                             {d.count}
                           </text>
                         )}
                         <text
                           x={coord.x}
-                          y={coord.y + coreRadius + 14}
+                          y={coord.y + coreRadius + 15}
                           textAnchor="middle"
-                          className="fill-slate-700 dark:fill-slate-200 text-[11px] font-medium pointer-events-none"
+                          className="fill-ink text-[13px] font-semibold pointer-events-none"
                         >
                           {coord.short}
                         </text>
                         {d.amount > 0 && (
                           <text
                             x={coord.x}
-                            y={coord.y + coreRadius + 26}
+                            y={coord.y + coreRadius + 28}
                             textAnchor="middle"
-                            className="fill-slate-500 dark:fill-slate-400 text-[10px] font-mono pointer-events-none"
+                            className="fill-ink-2 text-xs pointer-events-none"
                           >
                             {formatRupiah(d.amount, true)}
                           </text>
@@ -426,14 +339,14 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                   })}
                 </svg>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
-                Angka di dalam lingkaran menunjukkan jumlah kali pembayaran. Lingkaran merah menandai zona pengeluaran tertinggi.
+              <p className="mt-2 text-xs text-ink-3">
+                Angka di dalam lingkaran adalah jumlah pembayaran. Letak area disederhanakan.
               </p>
             </div>
 
-            <div className="xl:col-span-5 flex flex-col gap-2.5">
+            <div className="xl:col-span-5 flex flex-col gap-1">
               {districtStats.filter((d) => d.amount > 0).length === 0 ? (
-                <div className="flex-1 flex items-center justify-center rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-sm text-slate-500 text-center">
+                <div className="flex-1 flex items-center justify-center rounded-xl border border-dashed border-line-strong p-8 text-sm text-ink-3 text-center">
                   Belum ada data pengeluaran dengan wilayah tercatat.
                 </div>
               ) : (
@@ -451,31 +364,26 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                           setSelectedMerchant(null);
                           setSelectedDistrict(isSelected ? null : d.district);
                         }}
-                        className={`p-3.5 rounded-xl border text-left transition-colors ${
-                          isSelected
-                            ? 'border-[#0F766E] bg-teal-50/70 dark:bg-teal-950/40'
-                            : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                        aria-pressed={isSelected}
+                        className={`rounded-lg px-3 py-2 text-left transition-colors ${
+                          isSelected ? 'bg-brand-soft' : 'hover:bg-sunken'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
+                        <span className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="min-w-0 truncate font-semibold text-ink">
                             {d.district}
+                            <span className="ml-2 font-normal text-ink-3">{d.count}x</span>
                           </span>
-                          <span className="text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 shrink-0">
+                          <span className="shrink-0 font-bold text-ink tabular-nums">
                             {formatRupiah(d.amount)}
                           </span>
-                        </div>
-                        <div className="mt-2 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${
-                              d.intensity >= 0.75 ? 'bg-rose-600' : 'bg-[#0F766E]'
-                            }`}
-                            style={{ width: `${Math.max(6, Math.round(d.intensity * 100))}%` }}
+                        </span>
+                        <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-sunken-strong">
+                          <span
+                            className="block h-full rounded-full bg-brand"
+                            style={{ width: `${Math.max(1, Math.round(d.intensity * 100))}%` }}
                           />
-                        </div>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 truncate">
-                          {d.count} transaksi · Terbanyak di {d.topMerchant}
-                        </p>
+                        </span>
                       </button>
                     );
                   })
@@ -489,7 +397,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
           <div className="space-y-4">
             <div className="overflow-x-auto pb-2">
               <div className="min-w-[660px] flex gap-2">
-                <div className="grid grid-rows-7 gap-1.5 pr-1 text-[10px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
+                <div className="grid grid-rows-7 gap-1.5 pr-1 text-xs font-medium text-ink-3 shrink-0">
                   {DAY_LABELS.map((dl) => (
                     <div key={dl} className="h-10 flex items-center justify-end">
                       {dl}
@@ -513,9 +421,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                             }}
                             title={`${formatDateId(day.date, 'long')} — ${formatRupiah(day.amount)} (${day.count} transaksi)`}
                             aria-label={`${formatDateId(day.date, 'long')}, pengeluaran ${formatRupiah(day.amount)}, ${day.count} transaksi`}
-                            className={`w-full h-10 rounded-md border text-[11px] font-mono tabular-nums flex items-center justify-center transition-transform hover:scale-105 ${getCalendarLevelClass(
-                              day.level
-                            )} ${active ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-1' : ''}`}
+                            className={`w-full h-10 rounded-md text-xs tabular-nums flex items-center justify-center heat-${day.level} ${active ? 'ring-3 ring-stitch' : ''}`}
                           >
                             {day.date.slice(8, 10)}
                           </button>
@@ -526,17 +432,9 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                 </div>
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>Menampilkan intensitas pengeluaran 84 hari (12 minggu) terakhir. Angka adalah tanggal.</span>
-              <span className="inline-flex items-center gap-1.5">
-                Kosong
-                <span className="w-3.5 h-3.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" />
-                <span className="w-3.5 h-3.5 rounded bg-teal-100 dark:bg-teal-950" />
-                <span className="w-3.5 h-3.5 rounded bg-teal-300 dark:bg-teal-800" />
-                <span className="w-3.5 h-3.5 rounded bg-teal-500" />
-                <span className="w-3.5 h-3.5 rounded bg-[#0F766E]" />
-                Sangat Tinggi
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-3">
+              <span>12 minggu terakhir. Angka di kotak adalah tanggal.</span>
+              <HeatLegend from="Kosong" to="Tertinggi" />
             </div>
           </div>
         )}
@@ -545,17 +443,17 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
         {mode === 'time' && (
           <div className="overflow-x-auto pb-2">
             <div className="min-w-[600px] space-y-2">
-              <div className="grid grid-cols-8 gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+              <div className="grid grid-cols-8 gap-2 text-xs font-medium text-ink-3">
                 <div className="px-2">Hari / Jam</div>
                 {HOUR_BLOCKS.map((b) => (
-                  <div key={b.key} className="text-center font-mono">
+                  <div key={b.key} className="text-center tabular-nums">
                     {b.label}
                   </div>
                 ))}
               </div>
               {DAY_LABELS.map((dayLabel, dayIndex) => (
                 <div key={dayLabel} className="grid grid-cols-8 gap-2 items-center">
-                  <div className="px-2 text-xs font-medium text-slate-700 dark:text-slate-300">
+                  <div className="px-2 text-xs font-medium text-ink-2">
                     {dayLabel}
                   </div>
                   {HOUR_BLOCKS.map((b, blockIndex) => {
@@ -578,15 +476,15 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                           );
                         }}
                         title={`${dayLabel} ${b.label}: ${formatRupiah(cell.amount)} (${cell.count}x)`}
-                        className={`h-14 rounded-lg p-1.5 flex flex-col items-center justify-center text-center transition-transform hover:scale-[1.03] ${getHeatClass(
+                        className={`h-14 rounded-lg p-1.5 flex flex-col items-center justify-center text-center ${heatClass(
                           cell.intensity
-                        )} ${active ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-1' : ''}`}
+                        )} ${active ? 'ring-3 ring-stitch' : ''}`}
                       >
-                        <span className="text-[11px] font-mono font-semibold tabular-nums leading-tight">
-                          {cell.amount > 0 ? formatRupiah(cell.amount, true).replace('Rp ', '') : '—'}
+                        <span className="text-xs font-semibold tabular-nums leading-tight">
+                          {cell.amount > 0 ? formatRupiah(cell.amount, true).replace('Rp ', '') : '0'}
                         </span>
                         {cell.count > 0 && (
-                          <span className="text-[10px] opacity-85 leading-tight mt-0.5">
+                          <span className="text-xs leading-tight mt-0.5">
                             {cell.count}x
                           </span>
                         )}
@@ -603,25 +501,25 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
         {mode === 'matrix' && (
           <div className="overflow-x-auto pb-2">
             {matrix.rows.length === 0 ? (
-              <p className="text-sm text-slate-500 text-center py-8">
+              <p className="text-sm text-ink-3 text-center py-8">
                 Belum ada data transaksi untuk membuat matriks kategori dan wilayah.
               </p>
             ) : (
               <table className="w-full min-w-[640px] border-separate border-spacing-1.5 text-xs">
                 <thead>
                   <tr>
-                    <th className="text-left font-medium text-slate-500 dark:text-slate-400 px-2 pb-1">
+                    <th className="text-left font-medium text-ink-3 px-2 pb-1">
                       Kategori
                     </th>
                     {matrix.districts.map((dist) => (
                       <th
                         key={dist}
-                        className="text-center font-medium text-slate-600 dark:text-slate-300 px-1 pb-1"
+                        className="text-center font-medium text-ink-2 px-1 pb-1"
                       >
                         {ZONE_COORDS[dist]?.short ?? dist}
                       </th>
                     ))}
-                    <th className="text-right font-medium text-slate-500 dark:text-slate-400 px-2 pb-1">
+                    <th className="text-right font-medium text-ink-3 px-2 pb-1">
                       Total
                     </th>
                   </tr>
@@ -629,7 +527,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                 <tbody>
                   {matrix.rows.map((row) => (
                     <tr key={row.category}>
-                      <td className="font-medium text-slate-800 dark:text-slate-200 px-2 whitespace-nowrap">
+                      <td className="font-medium text-ink px-2 whitespace-nowrap">
                         {row.category}
                       </td>
                       {row.cells.map((cell) => {
@@ -652,18 +550,18 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                                   setSelectedDistrict(cell.district);
                                 }
                               }}
-                              className={`w-full h-11 rounded-lg font-mono tabular-nums flex items-center justify-center transition-transform hover:scale-[1.03] ${getHeatClass(
+                              className={`w-full h-11 rounded-lg tabular-nums flex items-center justify-center ${heatClass(
                                 cell.intensity
-                              )} ${active ? 'ring-2 ring-slate-900 dark:ring-white' : ''}`}
+                              )} ${active ? 'ring-3 ring-stitch' : ''}`}
                             >
                               {cell.amount > 0
                                 ? formatRupiah(cell.amount, true).replace('Rp ', '')
-                                : '—'}
+                                : '0'}
                             </button>
                           </td>
                         );
                       })}
-                      <td className="text-right font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 px-2 whitespace-nowrap">
+                      <td className="text-right font-semibold tabular-nums text-ink px-2 whitespace-nowrap">
                         {formatRupiah(row.total, true)}
                       </td>
                     </tr>
@@ -673,24 +571,17 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
             )}
           </div>
         )}
-      </section>
+      </Card>
 
       {/* Merchant Density Heatmap Tiles */}
-      <section className="bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100">
-              Toko & Merchant Paling Sering Dikunjungi
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Semakin pekat warna kotaknya, semakin besar total pengeluaran di tempat tersebut.
-            </p>
-          </div>
-          <Store className="w-4 h-4 text-slate-400" aria-hidden="true" />
-        </div>
+      <Card className=" space-y-4">
+        <SectionHeading
+          title="Tempat yang paling sering dikunjungi"
+          description="Semakin pekat warnanya, semakin besar uang yang keluar di sana."
+        />
 
         {merchantStats.length === 0 ? (
-          <p className="text-sm text-slate-500 py-4 text-center">
+          <p className="text-sm text-ink-3 py-4 text-center">
             Belum ada merchant tercatat.
           </p>
         ) : (
@@ -708,89 +599,63 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                     setSelectedCategory(null);
                     setSelectedMerchant(active ? null : m.merchant);
                   }}
-                  className={`p-3.5 rounded-xl text-left transition-transform hover:-translate-y-0.5 ${getHeatClass(
+                  className={`p-3.5 rounded-xl text-left ${heatClass(
                     m.intensity
-                  )} ${active ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-1' : ''}`}
+                  )} ${active ? 'ring-3 ring-stitch' : ''}`}
                 >
                   <p className="text-xs font-semibold truncate">{m.merchant}</p>
-                  <p className="text-sm font-mono font-semibold tabular-nums mt-2">
+                  <p className="text-sm font-semibold tabular-nums mt-2">
                     {formatRupiah(m.amount, true)}
                   </p>
-                  <p className="text-[11px] opacity-85 truncate mt-0.5">
-                    {m.count}x · {ZONE_COORDS[m.district]?.short ?? m.district}
+                  <p className="text-xs truncate mt-0.5">
+                    {m.count}x di {ZONE_COORDS[m.district]?.short ?? m.district}
                   </p>
                 </button>
               );
             })}
           </div>
         )}
-      </section>
+      </Card>
 
       {/* Linked Filtered Transaction List */}
-      <section className="bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100">
-              {hasFilter
-                ? `Transaksi pada: ${activeFilterSummary}`
-                : 'Semua Pengeluaran pada Peta'}
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-              {filteredTx.length} transaksi · Total{' '}
-              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+      <Card className="overflow-hidden p-0 sm:p-0">
+        <SectionHeading
+          title={hasFilter ? activeFilterSummary : 'Semua pengeluaran di peta'}
+          description={
+            <span className="tabular-nums">
+              {filteredTx.length} transaksi, total{' '}
+              <strong className="text-ink">
                 {formatRupiah(filteredTx.reduce((s, t) => s + t.amount, 0))}
-              </span>
-            </p>
-          </div>
-          {hasFilter && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset Filter
-            </button>
-          )}
-        </div>
-
+              </strong>
+            </span>
+          }
+          className="px-4 pt-5 pb-4 sm:px-6"
+          action={
+            hasFilter && (
+              <button type="button" onClick={clearFilters} className={btnSecondary}>
+                <RotateCcw className="h-4 w-4" />
+                Hapus pilihan
+              </button>
+            )
+          }
+        />
         {filteredTx.length === 0 ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            Tidak ada pengeluaran pada pilihan filter ini.
+          <p className="border-t border-line p-8 text-center text-sm text-ink-3">
+            Tidak ada pengeluaran pada pilihan ini.
           </p>
         ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
+          <ul className="divide-y divide-line border-t border-line">
             {filteredTx.slice(0, 12).map((tx) => (
-              <div
-                key={tx.id}
-                className="px-6 py-3 flex items-center justify-between gap-4 hover:bg-slate-50/80 dark:hover:bg-slate-800/35"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">
-                    {tx.merchant}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                    {tx.district} · {tx.category} · {formatDateId(tx.date)} {tx.time}
-                  </p>
-                </div>
-                <div className="flex items-center gap-3 shrink-0">
-                  <span className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                    {formatRupiah(tx.amount)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onEdit(tx)}
-                    aria-label={`Ubah ${tx.merchant}`}
-                    className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+              <TransactionRow key={tx.id} tx={tx} onEdit={onEdit} />
             ))}
-          </div>
+          </ul>
         )}
-      </section>
+        {filteredTx.length > 12 && (
+          <p className="border-t border-line px-4 py-3 text-sm text-ink-3 sm:px-6">
+            Menampilkan 12 dari {filteredTx.length} transaksi. Pilih area di peta untuk mempersempit.
+          </p>
+        )}
+      </Card>
     </div>
   );
 }

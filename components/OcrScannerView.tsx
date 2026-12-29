@@ -24,6 +24,7 @@ import {
   type TransactionItem,
 } from '@/lib/types';
 import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import { Card, SectionHeading, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
 
 interface OcrScannerViewProps {
   onSaveTransaction: (
@@ -34,13 +35,13 @@ interface OcrScannerViewProps {
 
 const SAMPLE_RECEIPTS = [
   {
-    label: 'Coba Struk Kopi',
+    label: 'Struk kopi',
     subtitle: 'Kopi Nusantara Kemang',
     url: '/images/sample-struk-kopi.jpg',
     mimeType: 'image/jpeg' as const,
   },
   {
-    label: 'Coba Struk Belanja',
+    label: 'Struk belanja',
     subtitle: 'Pasar Segar Menteng',
     url: '/images/sample-struk-belanja.jpg',
     mimeType: 'image/jpeg' as const,
@@ -246,15 +247,11 @@ export function OcrScannerView({
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Upload & Preview */}
-        <section className="lg:col-span-5 bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
-          <div>
-            <h2 className="text-lg font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100">
-              Unggah Foto Struk
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-              Sistem akan mendeteksi nama toko, lokasi, tanggal, jam, daftar belanja, dan total bayar secara otomatis agar Anda tidak perlu mengetik manual.
-            </p>
-          </div>
+        <Card className="lg:col-span-5 space-y-5">
+          <SectionHeading
+            title="Foto struk"
+            description="Nama toko, tanggal, daftar belanja, dan total terisi otomatis."
+          />
 
           <input
             ref={fileInputRef}
@@ -295,18 +292,18 @@ export function OcrScannerView({
               }}
               className={`border-2 border-dashed rounded-2xl p-8 text-center transition-colors space-y-4 ${
                 dragging
-                  ? 'border-[#0F766E] bg-teal-50/50 dark:bg-teal-950/30'
-                  : 'border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-[#0D141C]'
+                  ? 'border-brand-ink bg-brand-soft'
+                  : 'border-line-strong bg-sunken'
               }`}
             >
-              <div className="w-12 h-12 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-[#0F766E] dark:text-teal-400 flex items-center justify-center mx-auto">
+              <div className="w-14 h-14 rounded-xl bg-brand-soft text-brand-ink flex items-center justify-center mx-auto">
                 <ScanLine className="w-6 h-6" />
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                <p className="text-sm font-medium text-ink">
                   Tarik foto struk ke sini
                 </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-ink-3">
                   Mendukung JPG, PNG, atau WebP (maks. 5 MB)
                 </p>
               </div>
@@ -314,24 +311,24 @@ export function OcrScannerView({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-medium transition-colors"
+                  className={btnPrimary}
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Pilih Foto Struk
+                  Pilih foto
                 </button>
                 <button
                   type="button"
                   onClick={() => cameraInputRef.current?.click()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 text-xs font-medium transition-colors"
+                  className={btnSecondary}
                 >
                   <Camera className="w-3.5 h-3.5" />
-                  Ambil Foto
+                  Ambil foto
                 </button>
               </div>
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+              <div className="relative rounded-xl overflow-hidden border border-line bg-sunken-strong">
                 {/* eslint-disable-next-line @next/next/no-img-element -- supports local blob: URLs from File/camera uploads */}
                 <img
                   src={previewUrl}
@@ -343,7 +340,7 @@ export function OcrScannerView({
                   <div className="absolute inset-0 bg-slate-950/55 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2.5 text-white p-4 text-center">
                     <Loader2 className="w-7 h-7 animate-spin" />
                     <p className="text-sm font-medium">Membaca teks dari struk...</p>
-                    <p className="text-xs text-slate-200">
+                    <p className="text-xs text-white/85">
                       Mendeteksi merchant, item, lokasi, dan total pembayaran
                     </p>
                   </div>
@@ -354,15 +351,15 @@ export function OcrScannerView({
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={scanning}
-                  className="text-xs font-medium text-[#0F766E] dark:text-teal-400 hover:underline disabled:opacity-50"
+                  className={linkButton}
                 >
-                  Ganti Foto Lain
+                  Ganti foto
                 </button>
                 <button
                   type="button"
                   onClick={handleReset}
                   disabled={scanning}
-                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 text-xs text-ink-3 hover:text-ink disabled:opacity-50"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   Ulangi
@@ -372,9 +369,9 @@ export function OcrScannerView({
           )}
 
           {/* Quick sample receipts */}
-          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-            <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-              Belum ada foto struk? Uji langsung dengan contoh struk:
+          <div className="pt-4 border-t border-line space-y-2.5">
+            <p className="text-xs font-medium text-ink-2">
+              Belum punya foto? Coba dengan contoh:
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {SAMPLE_RECEIPTS.map((sample) => (
@@ -383,42 +380,42 @@ export function OcrScannerView({
                   type="button"
                   disabled={scanning}
                   onClick={() => void handleSampleClick(sample.url, sample.mimeType)}
-                  className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0F766E] dark:hover:border-teal-500 text-left transition-colors disabled:opacity-50"
+                  className="flex items-center gap-3 rounded-xl border border-line p-2.5 text-left transition-colors hover:border-brand-ink disabled:opacity-50"
                 >
-                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    {sample.label}
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                    {sample.subtitle}
-                  </p>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- gambar mini statis dari public/ */}
+                  <img
+                    src={sample.url}
+                    alt=""
+                    className="h-14 w-11 shrink-0 rounded object-cover object-top"
+                  />
+                  <span className="min-w-0">
+                    <span className="block text-sm font-semibold text-ink">{sample.label}</span>
+                    <span className="mt-0.5 block text-xs text-ink-3">{sample.subtitle}</span>
+                  </span>
                 </button>
               ))}
             </div>
           </div>
-        </section>
+        </Card>
 
         {/* Right: OCR Extracted Review Form */}
-        <section className="lg:col-span-7 bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 space-y-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-lg font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100">
-                Hasil Deteksi Struk
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Periksa kembali angka dan lokasi sebelum disimpan ke catatan keuangan Anda.
-              </p>
-            </div>
-            {ocrResult && (
-              <span className="text-xs font-medium text-teal-700 dark:text-teal-400 shrink-0">
-                Akurasi: {ocrResult.confidence}
-              </span>
-            )}
-          </div>
+        <Card className="lg:col-span-7 space-y-5">
+          <SectionHeading
+            title="Hasil baca"
+            description="Periksa angka dan lokasinya sebelum disimpan."
+            action={
+              ocrResult && (
+                <span className="rounded-md bg-brand-soft px-2.5 py-1 text-sm font-semibold text-brand-ink">
+                  Keyakinan: {ocrResult.confidence}
+                </span>
+              )
+            }
+          />
 
           {scanError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-sm text-rose-700 dark:text-rose-300"
+              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-out-soft border border-out/30 text-sm text-out"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{scanError}</span>
@@ -428,7 +425,7 @@ export function OcrScannerView({
           {saveNotice && (
             <div
               role="status"
-              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-teal-50 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-900 text-sm text-teal-800 dark:text-teal-200"
+              className="flex items-start gap-2.5 p-3.5 rounded-xl bg-brand-soft border border-line-strong text-sm text-in"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{saveNotice}</span>
@@ -436,12 +433,12 @@ export function OcrScannerView({
           )}
 
           {!ocrResult && !scanning ? (
-            <div className="py-12 px-4 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl space-y-2">
-              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                Menunggu foto struk untuk dipindai
+            <div className="py-12 px-4 text-center border border-dashed border-line rounded-xl space-y-2">
+              <p className="text-sm font-medium text-ink-2">
+                Belum ada struk yang dibaca
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                Pilih foto struk belanja Anda di sebelah kiri atau klik salah satu contoh struk untuk melihat ekstraksi otomatis.
+              <p className="text-xs text-ink-3 max-w-sm mx-auto">
+                Pilih foto atau salah satu contoh. Isinya akan muncul di sini untuk Anda periksa.
               </p>
             </div>
           ) : (
@@ -450,9 +447,9 @@ export function OcrScannerView({
                 <div>
                   <label
                     htmlFor="ocr-merchant"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
-                    Nama Toko / Merchant
+                    Nama toko
                   </label>
                   <input
                     id="ocr-merchant"
@@ -462,15 +459,15 @@ export function OcrScannerView({
                     maxLength={BLUEPRINT_LIMITS.merchantMax}
                     disabled={scanning}
                     required
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="ocr-total"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
-                    Total Pembayaran (Rp)
+                    Total bayar (Rp)
                   </label>
                   <input
                     id="ocr-total"
@@ -480,7 +477,7 @@ export function OcrScannerView({
                     onChange={(e) => setTotal(e.target.value.replace(/[^\d]/g, ''))}
                     disabled={scanning}
                     required
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={`${fieldClass} font-semibold tabular-nums`}
                   />
                 </div>
               </div>
@@ -489,9 +486,9 @@ export function OcrScannerView({
                 <div>
                   <label
                     htmlFor="ocr-title"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
-                    Ringkasan Transaksi
+                    Keterangan
                   </label>
                   <input
                     id="ocr-title"
@@ -501,22 +498,22 @@ export function OcrScannerView({
                     maxLength={BLUEPRINT_LIMITS.titleMax}
                     disabled={scanning}
                     required
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="ocr-category"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
-                    Kategori Otomatis
+                    Kategori
                   </label>
                   <select
                     id="ocr-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
                     disabled={scanning}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   >
                     {EXPENSE_CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -531,7 +528,7 @@ export function OcrScannerView({
                 <div>
                   <label
                     htmlFor="ocr-date"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
                     Tanggal
                   </label>
@@ -541,13 +538,13 @@ export function OcrScannerView({
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                     disabled={scanning}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="ocr-time"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
                     Jam
                   </label>
@@ -557,15 +554,15 @@ export function OcrScannerView({
                     value={time}
                     onChange={(e) => setTime(e.target.value)}
                     disabled={scanning}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="ocr-method"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
-                    Metode Bayar
+                    Metode bayar
                   </label>
                   <select
                     id="ocr-method"
@@ -574,7 +571,7 @@ export function OcrScannerView({
                       setPaymentMethod(e.target.value as PaymentMethod)
                     }
                     disabled={scanning}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   >
                     {PAYMENT_METHODS.map((m) => (
                       <option key={m} value={m}>
@@ -589,16 +586,16 @@ export function OcrScannerView({
                 <div>
                   <label
                     htmlFor="ocr-district"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
-                    Wilayah Peta Pengeluaran
+                    Wilayah di peta
                   </label>
                   <select
                     id="ocr-district"
                     value={district}
                     onChange={(e) => setDistrict(e.target.value as District)}
                     disabled={scanning}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   >
                     {DISTRICTS.map((d) => (
                       <option key={d} value={d}>
@@ -610,9 +607,9 @@ export function OcrScannerView({
                 <div>
                   <label
                     htmlFor="ocr-location"
-                    className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                    className={labelClass}
                   >
-                    Alamat / Lokasi Terdeteksi
+                    Alamat
                   </label>
                   <input
                     id="ocr-location"
@@ -621,7 +618,7 @@ export function OcrScannerView({
                     onChange={(e) => setLocation(e.target.value)}
                     maxLength={BLUEPRINT_LIMITS.locationMax}
                     disabled={scanning}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   />
                 </div>
               </div>
@@ -629,28 +626,28 @@ export function OcrScannerView({
               {/* Line items detected */}
               {ocrResult && ocrResult.items.length > 0 && (
                 <div className="pt-2">
-                  <p className="text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
-                    Daftar Item Terdeteksi ({ocrResult.items.length} item)
+                  <p className="text-xs font-medium text-ink-2 mb-2">
+                    Daftar belanja ({ocrResult.items.length} barang)
                   </p>
-                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                  <div className="border border-line rounded-xl overflow-hidden">
                     <table className="w-full text-xs">
-                      <thead className="bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400">
+                      <thead className="bg-sunken text-ink-3">
                         <tr>
                           <th className="py-2 px-3 text-left font-medium">Item</th>
                           <th className="py-2 px-2 text-center font-medium">Qty</th>
                           <th className="py-2 px-3 text-right font-medium">Harga</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                      <tbody className="divide-y divide-line">
                         {ocrResult.items.map((item, idx) => (
                           <tr key={`${item.name}-${idx}`}>
-                            <td className="py-2 px-3 text-slate-800 dark:text-slate-200">
+                            <td className="py-2 px-3 text-ink">
                               {item.name}
                             </td>
-                            <td className="py-2 px-2 text-center font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                            <td className="py-2 px-2 text-center tabular-nums text-ink-2">
                               {item.qty}
                             </td>
-                            <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                            <td className="py-2 px-3 text-right tabular-nums text-ink">
                               {formatRupiah(item.price)}
                             </td>
                           </tr>
@@ -664,9 +661,9 @@ export function OcrScannerView({
               <div>
                 <label
                   htmlFor="ocr-notes"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className={labelClass}
                 >
-                  Catatan (Opsional)
+                  Catatan (opsional)
                 </label>
                 <input
                   id="ocr-notes"
@@ -675,7 +672,7 @@ export function OcrScannerView({
                   onChange={(e) => setNotes(e.target.value)}
                   maxLength={BLUEPRINT_LIMITS.notesMax}
                   disabled={scanning}
-                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                  className={fieldClass}
                 />
               </div>
 
@@ -686,40 +683,40 @@ export function OcrScannerView({
                     type="button"
                     aria-expanded={showRawText}
                     onClick={() => setShowRawText((v) => !v)}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-2 hover:text-ink"
                   >
                     {showRawText ? (
                       <ChevronUp className="w-3.5 h-3.5" />
                     ) : (
                       <ChevronDown className="w-3.5 h-3.5" />
                     )}
-                    {showRawText ? 'Sembunyikan Teks Mentah OCR' : 'Lihat Teks Mentah OCR'}
+                    {showRawText ? 'Sembunyikan teks asli' : 'Lihat teks asli struk'}
                   </button>
                   {showRawText && (
-                    <pre className="mt-2 p-3 rounded-lg bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap max-h-48 overflow-y-auto">
+                    <pre className="mt-2 p-3 rounded-lg bg-sunken border border-line font-mono text-xs text-ink-2 whitespace-pre-wrap max-h-48 overflow-y-auto">
                       {ocrResult.rawText}
                     </pre>
                   )}
                 </div>
               )}
 
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3">
+              <div className="pt-3 border-t border-line flex items-center justify-end gap-3">
                 <button
                   type="submit"
                   disabled={saving || scanning}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-sm font-medium transition-colors"
+                  className={btnPrimary}
                 >
                   {saving ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <CheckCircle2 className="w-4 h-4" />
                   )}
-                  {saving ? 'Menyimpan...' : 'Simpan ke Catatan Keuangan'}
+                  {saving ? 'Menyimpan...' : 'Simpan transaksi'}
                 </button>
               </div>
             </form>
           )}
-        </section>
+        </Card>
       </div>
     </div>
   );

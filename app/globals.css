@@ -1,10 +1,127 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * Warna SakuJelas: denim (saku), benang jahit emas, dan warna pecahan rupiah
+ * untuk kategori. Semua komponen memakai token ini, jadi mode gelap cukup
+ * diatur di sini, tanpa kelas dark: di tiap elemen.
+ */
+:root {
+  color-scheme: light;
+  --canvas: #edf1f6;
+  --surface: #ffffff;
+  --sunken: #f3f6fa;
+  --sunken-strong: #e6ebf2;
+  --thumb: #ffffff;
+  --line: #d9e0ea;
+  --line-strong: #bcc7d6;
+
+  --ink: #14233b;
+  --ink-2: #41526a;
+  --ink-3: #5a6a82;
+
+  --brand: #24508c;
+  --brand-strong: #1a3d6e;
+  --brand-ink: #24508c;
+  --brand-soft: #e4edf8;
+
+  --pocket: #1f4377;
+  --pocket-deep: #18365f;
+  --stitch: #e9a83f;
+
+  --in: #2c5fa8;
+  --out: #bd3440;
+  --chart-in: #2c5fa8;
+  --out-fill: #d0454f;
+  --out-soft: #fcebec;
+  --warn: #8a5a06;
+  --warn-fill: #dd9423;
+  --warn-soft: #fdf3e0;
+
+  --heat-0: #e9eef4;
+  --heat-1: #cfdff2;
+  --heat-2: #93b7e4;
+  --heat-3: #4377b8;
+  --heat-4: #1f4377;
+  --heat-ink-0: #5a6a82;
+  --heat-ink-1: #14233b;
+  --heat-ink-2: #14233b;
+  --heat-ink-3: #ffffff;
+  --heat-ink-4: #ffffff;
+}
+
+.dark {
+  color-scheme: dark;
+  --canvas: #0e1726;
+  --surface: #17233a;
+  --sunken: #111c2f;
+  --sunken-strong: #22304a;
+  --thumb: #3d5072;
+  --line: #283753;
+  --line-strong: #3d5072;
+
+  --ink: #ebf0f8;
+  --ink-2: #b8c5d9;
+  --ink-3: #93a3bc;
+
+  --brand: #3567ac;
+  --brand-strong: #4177c2;
+  --brand-ink: #8fb8f0;
+  --brand-soft: #20365a;
+
+  --pocket: #28528f;
+  --pocket-deep: #1d3e6f;
+  --stitch: #f0b75a;
+
+  --in: #82b0f0;
+  --out: #f2949b;
+  --chart-in: #4f8ad8;
+  --out-fill: #e0626b;
+  --out-soft: #3d2231;
+  --warn: #f0bd69;
+  --warn-fill: #dd9423;
+  --warn-soft: #38301f;
+
+  --heat-0: #1f2c44;
+  --heat-1: #223f68;
+  --heat-2: #2f5f9f;
+  --heat-3: #5f97de;
+  --heat-4: #b4d3fa;
+  --heat-ink-0: #93a3bc;
+  --heat-ink-1: #ebf0f8;
+  --heat-ink-2: #ffffff;
+  --heat-ink-3: #0e1726;
+  --heat-ink-4: #0e1726;
+}
+
 @theme inline {
-  --font-sans: var(--font-dm-sans), system-ui, sans-serif;
-  --font-display: var(--font-jakarta), var(--font-dm-sans), system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-sans: var(--font-jakarta), system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-sunken-strong: var(--sunken-strong);
+  --color-thumb: var(--thumb);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-pocket: var(--pocket);
+  --color-pocket-deep: var(--pocket-deep);
+  --color-stitch: var(--stitch);
+  --color-in: var(--in);
+  --color-out: var(--out);
+  --color-out-fill: var(--out-fill);
+  --color-out-soft: var(--out-soft);
+  --color-warn: var(--warn);
+  --color-warn-fill: var(--warn-fill);
+  --color-warn-soft: var(--warn-soft);
 }
 
 @layer base {
@@ -12,8 +129,10 @@
     scroll-behavior: smooth;
   }
 
-  body {
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.015em;
   }
 
   button,
@@ -22,10 +141,73 @@
   a {
     cursor: pointer;
   }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-ink);
+    outline-offset: 2px;
+  }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+@layer components {
+  /* Skala panas satu warna, dipakai semua peta */
+  .heat-0 { background: var(--heat-0); color: var(--heat-ink-0); }
+  .heat-1 { background: var(--heat-1); color: var(--heat-ink-1); }
+  .heat-2 { background: var(--heat-2); color: var(--heat-ink-2); }
+  .heat-3 { background: var(--heat-3); color: var(--heat-ink-3); }
+  .heat-4 { background: var(--heat-4); color: var(--heat-ink-4); }
+
+  /* Bentuk saku: tepi atas rata, sudut bawah melengkung, jahitan di dalam */
+  .pocket {
+    position: relative;
+    border-radius: 10px 10px 36px 36px;
+  }
+  .pocket::after {
+    content: "";
+    position: absolute;
+    inset: 9px;
+    border: 1.5px dashed var(--pocket-stitch, var(--stitch));
+    border-radius: 4px 4px 28px 28px;
+    pointer-events: none;
+  }
+
+  /* Lembar uang yang menyembul dari saku */
+  .banknote {
+    position: relative;
+    border-radius: 7px 7px 0 0;
+    color: #ffffff;
+    animation: note-rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .banknote::before {
+    content: "";
+    position: absolute;
+    inset: 5px 5px 0;
+    border: 1px solid rgb(255 255 255 / 0.32);
+    border-bottom: 0;
+    border-radius: 3px 3px 0 0;
+    pointer-events: none;
+  }
+
+  @keyframes note-rise {
+    from {
+      transform: translateY(70%);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Smooth print output for financial reports */

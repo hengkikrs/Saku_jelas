@@ -1,25 +1,11 @@
 import type { Metadata } from 'next';
-import { Plus_Jakarta_Sans, DM_Sans, JetBrains_Mono } from 'next/font/google';
+import { Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
-  weight: ['500', '600', '700'],
+  weight: ['400', '500', '600', '700', '800'],
   variable: '--font-jakarta',
-  display: 'swap',
-});
-
-const dmSans = DM_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-dm-sans',
-  display: 'swap',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-jetbrains-mono',
   display: 'swap',
 });
 
@@ -49,11 +35,11 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`${jakarta.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}
+      className={jakarta.variable}
       suppressHydrationWarning
     >
       <body
-        className="font-sans antialiased bg-[#F5F7F8] text-[#0F172A] dark:bg-[#0B1117] dark:text-[#F1F5F9] overflow-x-hidden"
+        className="font-sans antialiased bg-canvas text-ink overflow-x-hidden"
         suppressHydrationWarning
       >
         {children}

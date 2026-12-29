@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -16,6 +16,7 @@ import {
   type TransactionType,
 } from '@/lib/types';
 import { getTodayDateStr, normalizeDistrict } from '@/lib/finance-utils';
+import { IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
 
 interface TransactionModalProps {
   open: boolean;
@@ -147,9 +148,17 @@ function TransactionModalInner({
     }
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
       role="dialog"
           aria-modal="true"
           aria-labelledby="tx-modal-title"
@@ -160,7 +169,7 @@ function TransactionModalInner({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-slate-950/55"
           />
 
           <motion.div
@@ -168,56 +177,36 @@ function TransactionModalInner({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl"
+            className="relative z-10 w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl shadow-xl"
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 sticky top-0 bg-white dark:bg-[#111923] z-10">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-line sticky top-0 bg-surface z-10">
               <h2
                 id="tx-modal-title"
-                className="text-lg font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100"
+                className="text-lg font-bold text-ink"
               >
-                {editing ? 'Ubah Transaksi' : 'Catat Transaksi Baru'}
+                {editing ? 'Ubah transaksi' : 'Catat transaksi'}
               </h2>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Tutup form transaksi"
-                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
+              <IconButton onClick={onClose} aria-label="Tutup form transaksi" className="-mr-2">
                 <X className="w-5 h-5" />
-              </button>
+              </IconButton>
             </div>
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              {/* Type Segmented Control */}
-              <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => handleTypeChange('expense')}
-                  className={`py-2 text-sm font-medium rounded-lg transition-colors ${
-                    type === 'expense'
-                      ? 'bg-white dark:bg-[#111923] text-rose-700 dark:text-rose-400 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  Pengeluaran
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleTypeChange('income')}
-                  className={`py-2 text-sm font-medium rounded-lg transition-colors ${
-                    type === 'income'
-                      ? 'bg-white dark:bg-[#111923] text-teal-700 dark:text-teal-400 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  Pemasukan
-                </button>
-              </div>
+              <Segmented
+                label="Jenis transaksi"
+                value={type}
+                onChange={handleTypeChange}
+                className="w-full"
+                options={[
+                  { id: 'expense', label: 'Pengeluaran' },
+                  { id: 'income', label: 'Pemasukan' },
+                ]}
+              />
 
               {error && (
                 <div
                   role="alert"
-                  className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-sm text-rose-700 dark:text-rose-300"
+                  className="p-3 rounded-lg bg-out-soft border border-out/30 text-sm text-out"
                 >
                   {error}
                 </div>
@@ -226,22 +215,21 @@ function TransactionModalInner({
               <div>
                 <label
                   htmlFor="tx-amount"
-                  className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className={labelClass}
                 >
-                  Nominal (Rupiah)
+                  Nominal
                 </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono text-slate-500">
-                    Rp
-                  </span>
+                <div className="flex items-baseline gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 focus-within:border-brand-ink focus-within:ring-2 focus-within:ring-brand-ink/30">
+                  <span className="text-xl font-bold text-ink-3">Rp</span>
                   <input
                     id="tx-amount"
                     type="text"
                     inputMode="numeric"
-                    value={amount}
+                    autoFocus={!editing}
+                    value={amount ? Number(amount).toLocaleString('id-ID') : ''}
                     onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))}
-                    placeholder="Contoh: 85000"
-                    className="w-full pl-11 pr-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    placeholder="0"
+                    className="w-full min-w-0 bg-transparent text-3xl font-extrabold tracking-tight text-ink tabular-nums placeholder:text-ink-3/60 focus:outline-none"
                     required
                   />
                 </div>
@@ -251,7 +239,7 @@ function TransactionModalInner({
                 <div>
                   <label
                     htmlFor="tx-title"
-                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className={labelClass}
                   >
                     Keterangan
                   </label>
@@ -262,16 +250,16 @@ function TransactionModalInner({
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="Misal: Makan siang"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                     required
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="tx-merchant"
-                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className={labelClass}
                   >
-                    Toko / Pihak
+                    Toko atau pihak
                   </label>
                   <input
                     id="tx-merchant"
@@ -280,7 +268,7 @@ function TransactionModalInner({
                     value={merchant}
                     onChange={(e) => setMerchant(e.target.value)}
                     placeholder="Misal: Warteg Bahari"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                     required
                   />
                 </div>
@@ -290,7 +278,7 @@ function TransactionModalInner({
                 <div>
                   <label
                     htmlFor="tx-category"
-                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className={labelClass}
                   >
                     Kategori
                   </label>
@@ -298,7 +286,7 @@ function TransactionModalInner({
                     id="tx-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value as Category)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   >
                     {categories.map((cat) => (
                       <option key={cat} value={cat}>
@@ -310,9 +298,9 @@ function TransactionModalInner({
                 <div>
                   <label
                     htmlFor="tx-method"
-                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className={labelClass}
                   >
-                    Metode Pembayaran
+                    Metode pembayaran
                   </label>
                   <select
                     id="tx-method"
@@ -320,7 +308,7 @@ function TransactionModalInner({
                     onChange={(e) =>
                       setPaymentMethod(e.target.value as PaymentMethod)
                     }
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   >
                     {PAYMENT_METHODS.map((m) => (
                       <option key={m} value={m}>
@@ -335,15 +323,15 @@ function TransactionModalInner({
                 <div>
                   <label
                     htmlFor="tx-district"
-                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className={labelClass}
                   >
-                    Wilayah (untuk Peta)
+                    Wilayah di peta
                   </label>
                   <select
                     id="tx-district"
                     value={district}
                     onChange={(e) => setDistrict(e.target.value as District)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   >
                     {DISTRICTS.map((d) => (
                       <option key={d} value={d}>
@@ -355,9 +343,9 @@ function TransactionModalInner({
                 <div>
                   <label
                     htmlFor="tx-location"
-                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className={labelClass}
                   >
-                    Detail Lokasi / Cabang
+                    Detail lokasi
                   </label>
                   <input
                     id="tx-location"
@@ -367,7 +355,7 @@ function TransactionModalInner({
                     onChange={(e) => setLocation(e.target.value)}
                     onBlur={handleLocationBlur}
                     placeholder="Misal: Kemang Raya"
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                   />
                 </div>
               </div>
@@ -376,7 +364,7 @@ function TransactionModalInner({
                 <div>
                   <label
                     htmlFor="tx-date"
-                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className={labelClass}
                   >
                     Tanggal
                   </label>
@@ -385,14 +373,14 @@ function TransactionModalInner({
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                     required
                   />
                 </div>
                 <div>
                   <label
                     htmlFor="tx-time"
-                    className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                    className={labelClass}
                   >
                     Jam
                   </label>
@@ -401,7 +389,7 @@ function TransactionModalInner({
                     type="time"
                     value={time}
                     onChange={(e) => setTime(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#0F766E]"
+                    className={fieldClass}
                     required
                   />
                 </div>
@@ -410,9 +398,9 @@ function TransactionModalInner({
               <div>
                 <label
                   htmlFor="tx-notes"
-                  className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5"
+                  className={labelClass}
                 >
-                  Catatan Tambahan (Opsional)
+                  Catatan (opsional)
                 </label>
                 <textarea
                   id="tx-notes"
@@ -421,28 +409,28 @@ function TransactionModalInner({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Misal: Pembagian patungan dengan teman..."
-                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0B1117] text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E] resize-none"
+                  className={`${fieldClass} resize-none`}
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-line">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2.5 rounded-lg text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  className={btnQuiet}
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-sm font-medium transition-colors"
+                  className={btnPrimary}
                 >
                   {saving
                     ? 'Menyimpan...'
                     : editing
-                    ? 'Simpan Perubahan'
-                    : 'Simpan Transaksi'}
+                    ? 'Simpan perubahan'
+                    : 'Simpan transaksi'}
                 </button>
               </div>
             </form>

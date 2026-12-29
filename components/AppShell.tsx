@@ -28,6 +28,7 @@ import { OcrScannerView } from './OcrScannerView';
 import { BudgetsView } from './BudgetsView';
 import { ReportsView } from './ReportsView';
 import { TransactionModal } from './TransactionModal';
+import { IconButton, PocketMark, Segmented, btnPrimary, btnSecondary } from './ui';
 import { filterByPeriod } from '@/lib/finance-utils';
 import type { AppTab, PeriodFilter, TransactionItem } from '@/lib/types';
 
@@ -154,15 +155,16 @@ export function AppShell() {
   const isCloudEmpty = mode === 'cloud' && !loading && transactions.length === 0;
 
   return (
-    <div className="min-h-screen flex bg-[#F5F7F8] dark:bg-[#0B1117] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex bg-canvas text-ink">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-[248px] lg:shrink-0 lg:flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111923] sticky top-0 h-screen">
-        <div className="h-16 px-6 flex items-center border-b border-slate-200 dark:border-slate-800">
+      <aside className="hidden lg:flex lg:w-[248px] lg:shrink-0 lg:flex-col border-r border-line bg-surface sticky top-0 h-screen">
+        <div className="h-16 px-6 flex items-center">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className="text-xl font-bold font-[var(--font-jakarta)] tracking-tight text-[#0F766E] dark:text-teal-400 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-xl font-extrabold tracking-tight text-ink whitespace-nowrap"
           >
+            <PocketMark />
             SakuJelas
           </button>
         </div>
@@ -179,13 +181,14 @@ export function AppShell() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
+                aria-current={active ? 'page' : undefined}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
                   active
-                    ? 'bg-teal-50 dark:bg-teal-950/60 text-[#0F766E] dark:text-teal-300'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/80 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
+                    ? 'bg-brand-soft text-brand-ink font-semibold'
+                    : 'text-ink-2 hover:bg-sunken-strong hover:text-ink'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
                 {item.label}
               </button>
             );
@@ -193,47 +196,47 @@ export function AppShell() {
         </nav>
 
         {/* Account & Storage Footer */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="p-4 border-t border-line space-y-3">
           {authReady && user ? (
             <div className="space-y-2.5">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-teal-100 dark:bg-teal-950 text-[#0F766E] dark:text-teal-300 flex items-center justify-center text-xs font-semibold shrink-0">
+                <div className="w-8 h-8 rounded-full bg-brand-soft text-brand-ink flex items-center justify-center text-xs font-semibold shrink-0">
                   {(user.displayName || user.email || 'U').slice(0, 1).toUpperCase()}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  <p className="text-xs font-semibold text-ink truncate">
                     {user.displayName || 'Pengguna'}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
+                  <p className="text-xs text-ink-3 truncate flex items-center gap-1">
                     <Cloud className="w-3 h-3 shrink-0" />
-                    Tersinkron Cloud
+                    Tersinkron
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => void logOut()}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                className={`${btnSecondary} w-full`}
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Keluar Akun
+                Keluar
               </button>
             </div>
           ) : (
             <div className="space-y-2.5">
               <div className="space-y-0.5">
-                <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                  Mode Demo Lokal
+                <p className="text-xs font-semibold text-ink">
+                  Mode demo
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                  Masuk Google untuk mencadangkan data ke cloud.
+                <p className="text-xs text-ink-3 leading-snug">
+                  Masuk agar catatan tersimpan di akun Anda.
                 </p>
               </div>
               <button
                 type="button"
                 disabled={signingIn}
                 onClick={() => void signInWithGoogle()}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 text-xs font-medium transition-opacity disabled:opacity-60"
+                className={`${btnSecondary} w-full px-3`}
               >
                 <LogIn className="w-3.5 h-3.5" />
                 {signingIn ? 'Menghubungkan...' : 'Masuk dengan Google'}
@@ -244,10 +247,10 @@ export function AppShell() {
                   resetLocalDemo();
                   showToast('Data contoh lokal dikembalikan.');
                 }}
-                className="w-full inline-flex items-center justify-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                className="w-full inline-flex items-center justify-center gap-1.5 text-xs text-ink-3 hover:text-ink"
               >
                 <RotateCcw className="w-3 h-3" />
-                Reset Data Contoh
+                Kembalikan data contoh
               </button>
             </div>
           )}
@@ -255,9 +258,9 @@ export function AppShell() {
           <button
             type="button"
             onClick={toggleTheme}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-ink-2 hover:bg-sunken-strong transition-colors"
           >
-            <span>{darkMode ? 'Mode Terang' : 'Mode Gelap'}</span>
+            <span>{darkMode ? 'Mode terang' : 'Mode gelap'}</span>
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
         </div>
@@ -272,24 +275,25 @@ export function AppShell() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setMobileMenuOpen(false)}
-              className="fixed inset-0 bg-slate-950/50"
+              className="fixed inset-0 bg-slate-950/55"
             />
             <motion.aside
               initial={{ x: -260 }}
               animate={{ x: 0 }}
               exit={{ x: -260 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-[260px] max-w-[82vw] bg-white dark:bg-[#111923] h-full flex flex-col border-r border-slate-200 dark:border-slate-800 p-4"
+              className="relative z-10 w-[260px] max-w-[82vw] bg-surface h-full flex flex-col border-r border-line p-4"
             >
-              <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
-                <span className="text-lg font-bold font-[var(--font-jakarta)] text-[#0F766E] dark:text-teal-400">
+              <div className="flex items-center justify-between pb-4 border-b border-line">
+                <span className="flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-ink">
+                  <PocketMark />
                   SakuJelas
                 </span>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Tutup menu"
-                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="p-1.5 rounded-lg text-ink-3 hover:bg-sunken-strong"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -306,10 +310,11 @@ export function AppShell() {
                         setActiveTab(item.id);
                         setMobileMenuOpen(false);
                       }}
+                      aria-current={active ? 'page' : undefined}
                       className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium ${
                         active
-                          ? 'bg-teal-50 dark:bg-teal-950/60 text-[#0F766E] dark:text-teal-300'
-                          : 'text-slate-600 dark:text-slate-400'
+                          ? 'bg-brand-soft text-brand-ink font-semibold'
+                          : 'text-ink-2'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
@@ -318,7 +323,7 @@ export function AppShell() {
                   );
                 })}
               </nav>
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+              <div className="pt-4 border-t border-line space-y-2">
                 {user ? (
                   <button
                     type="button"
@@ -326,7 +331,7 @@ export function AppShell() {
                       void logOut();
                       setMobileMenuOpen(false);
                     }}
-                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium"
+                    className={`${btnSecondary} w-full`}
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     Keluar ({user.displayName || user.email})
@@ -338,7 +343,7 @@ export function AppShell() {
                       void signInWithGoogle();
                       setMobileMenuOpen(false);
                     }}
-                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium"
+                    className={`${btnSecondary} w-full px-3`}
                   >
                     <LogIn className="w-3.5 h-3.5" />
                     Masuk dengan Google
@@ -347,9 +352,9 @@ export function AppShell() {
                 <button
                   type="button"
                   onClick={toggleTheme}
-                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-slate-600 dark:text-slate-400"
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-ink-2"
                 >
-                  <span>{darkMode ? 'Mode Terang' : 'Mode Gelap'}</span>
+                  <span>{darkMode ? 'Mode terang' : 'Mode gelap'}</span>
                   {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
                 </button>
               </div>
@@ -361,17 +366,17 @@ export function AppShell() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Clean single-row Top Bar (height 64px) */}
-        <header className="h-16 sticky top-0 z-30 bg-white/95 dark:bg-[#111923]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <header className="h-16 sticky top-0 z-30 bg-surface border-b border-line px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Buka menu navigasi"
-              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-ink-2 hover:bg-sunken-strong"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-base sm:text-lg font-semibold font-[var(--font-jakarta)] text-slate-900 dark:text-slate-100 truncate whitespace-nowrap">
+            <h1 className="text-lg sm:text-xl font-bold text-ink truncate">
               {PAGE_TITLES[activeTab]}
             </h1>
           </div>
@@ -380,10 +385,10 @@ export function AppShell() {
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0"
+              className={btnPrimary}
             >
               <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">Catat Transaksi</span>
+              <span className="hidden sm:inline">Catat transaksi</span>
               <span className="sm:hidden">Catat</span>
             </button>
           </div>
@@ -394,7 +399,7 @@ export function AppShell() {
           <div className="px-4 sm:px-6 lg:px-8 pt-4">
             <div
               role="alert"
-              className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
+              className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-warn-soft border border-warn/30 text-xs sm:text-sm text-warn"
             >
               <span>{authError || syncError}</span>
               <button
@@ -404,7 +409,7 @@ export function AppShell() {
                   clearSyncError();
                 }}
                 aria-label="Tutup peringatan"
-                className="p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-900/60"
+                className="p-1 rounded hover:bg-warn-soft"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -418,48 +423,32 @@ export function AppShell() {
           activeTab === 'heatmap' ||
           activeTab === 'reports') && (
           <div className="px-4 sm:px-6 lg:px-8 pt-5 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-sm text-ink-3">
               {mode === 'cloud'
-                ? 'Data tersimpan aman di akun cloud Anda'
-                : 'Menampilkan data contoh & catatan lokal Anda'}
+                ? 'Tersimpan di akun Anda'
+                : 'Data contoh, tersimpan di perangkat ini'}
             </p>
-            <div
-              className="flex items-center gap-1 p-1 bg-white dark:bg-[#111923] border border-slate-200 dark:border-slate-800 rounded-xl"
-              role="group"
-              aria-label="Filter rentang waktu"
-            >
-              {(
-                [
-                  { id: '1m', label: '30 Hari' },
-                  { id: '3m', label: '3 Bulan' },
-                  { id: 'all', label: 'Semua' },
-                ] as const
-              ).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setPeriod(p.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                    period === p.id
-                      ? 'bg-[#0F766E] text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              label="Filter rentang waktu"
+              value={period}
+              onChange={setPeriod}
+              options={[
+                { id: '1m', label: '30 hari' },
+                { id: '3m', label: '3 bulan' },
+                { id: 'all', label: 'Semua' },
+              ]}
+            />
           </div>
         )}
 
         {/* Active View Content */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1360px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-28 lg:pb-8 max-w-[1360px] w-full mx-auto">
           {loading ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {[1, 2, 3, 4].map((n) => (
                 <div
                   key={n}
-                  className="h-28 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse"
+                  className="h-28 rounded-2xl bg-sunken-strong animate-pulse"
                 />
               ))}
             </div>
@@ -534,7 +523,7 @@ export function AppShell() {
       {/* Compact Mobile Bottom Nav (height 56px, well under 15% of 844px mobile viewport) */}
       <nav
         aria-label="Navigasi cepat bawah"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-white/95 dark:bg-[#111923]/95 backdrop-blur-sm border-t border-slate-200 dark:border-slate-800 grid grid-cols-5"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface border-t border-line grid grid-cols-5 pb-[env(safe-area-inset-bottom)]"
       >
         {NAV_ITEMS.slice(0, 5).map((item) => {
           const Icon = item.icon;
@@ -544,13 +533,14 @@ export function AppShell() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+              aria-current={active ? 'page' : undefined}
+              className={`h-16 flex flex-col items-center justify-center gap-1 text-xs font-medium ${
                 active
-                  ? 'text-[#0F766E] dark:text-teal-400'
-                  : 'text-slate-500 dark:text-slate-400'
+                  ? 'text-brand-ink'
+                  : 'text-ink-3'
               }`}
             >
-              <Icon className="w-4 h-4" aria-hidden="true" />
+              <Icon className="w-5 h-5" aria-hidden="true" />
               <span className="truncate max-w-full px-1">{item.shortLabel}</span>
             </button>
           );
@@ -576,7 +566,7 @@ export function AppShell() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
             role="status"
-            className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-medium shadow-lg"
+            className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-ink text-canvas text-sm font-medium shadow-lg"
           >
             {toast}
           </motion.div>
