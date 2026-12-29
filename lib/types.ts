@@ -82,6 +82,9 @@ export interface TransactionItem {
   notes: string;
   receiptSource: ReceiptSource;
   itemsSummary: string;
+  /** Titik GPS saat dicatat, bila diizinkan */
+  lat?: number;
+  lng?: number;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -102,6 +105,20 @@ export interface GoalItem {
   currentAmount: number;
   deadline: string; // YYYY-MM-DD or ''
   color: GoalColor;
+}
+
+/** Aset atau utang; tiap perubahan nilai dicatat bersama tanggalnya. */
+export interface WealthItem {
+  id: string;
+  name: string;
+  kind: 'asset' | 'debt';
+  values: { date: string; value: number }[];
+}
+
+export interface WealthData {
+  /** Uang tunai dan rekening sebelum transaksi pertama; saldo kini = ini + semua transaksi */
+  openingBalance: number;
+  items: WealthItem[];
 }
 
 export interface OcrLineItem {

@@ -16,7 +16,7 @@ import {
   type GoalItem,
   type TransactionItem,
 } from '@/lib/types';
-import { PiggyArt } from './Mascot';
+import { PiggyBank } from './Mascot';
 import {
   Card,
   CategoryIcon,
@@ -464,9 +464,7 @@ export function BudgetsView({
                           dari {formatRupiah(goal.targetAmount)}
                         </span>
                       </p>
-                      <svg viewBox="0 0 76 76" aria-hidden="true" className="-mt-2 -mb-2 h-20 w-20 shrink-0">
-                        <PiggyArt color={GOAL_COLOR[goal.color] ?? GOAL_COLOR.teal} />
-                      </svg>
+                      <PiggyBank color={goal.color in GOAL_COLOR ? goal.color : 'teal'} className="-mt-6 -mb-1 h-24 shrink-0" />
                     </div>
                     <ProgressBar
                       value={pct}

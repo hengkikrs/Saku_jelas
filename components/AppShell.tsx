@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LogIn, LogOut, Menu, Moon, Plus, RotateCcw, Sun, X } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
@@ -10,10 +10,12 @@ import { TransactionsView } from './TransactionsView';
 import { HeatmapView } from './HeatmapView';
 import { OcrScannerView } from './OcrScannerView';
 import { BudgetsView } from './BudgetsView';
-import { ReportsView } from './ReportsView';
+import { ReportsView, type ReportSection } from './ReportsView';
+import { SuccessDialog, type SavedTransaction } from './SuccessDialog';
 import { TransactionModal } from './TransactionModal';
 import { Doodles, LogoMark, Mascot, type MascotPose } from './Mascot';
 import { IconButton, Segmented, btnPrimary, btnSecondary, linkButton } from './ui';
+import { primeCheer } from '@/lib/cheer';
 import { filterByPeriod } from '@/lib/finance-utils';
 import type { AppTab, PeriodFilter, TransactionItem } from '@/lib/types';
 
@@ -32,27 +34,27 @@ const PAGES: Record<AppTab, { title: string; subtitle: string; pose?: MascotPose
   transactions: {
     title: 'Catatan Transaksi',
     subtitle: 'Semua uang masuk dan keluar, tercatat rapi.',
-    pose: 'write',
+    pose: 'mikir',
   },
   heatmap: {
     title: 'Peta Pengeluaran',
     subtitle: 'Lihat di mana dan kapan uang paling banyak keluar.',
-    pose: 'search',
+    pose: 'jelajah',
   },
   ocr: {
     title: 'Pindai Struk Otomatis',
     subtitle: 'Foto struknya, isinya langsung jadi catatan.',
-    pose: 'receipt',
+    pose: 'struk',
   },
   budgets: {
     title: 'Anggaran & Kantong Tabungan',
     subtitle: 'Jaga batas belanja sambil mengisi tabungan.',
-    pose: 'piggy',
+    pose: 'nabung',
   },
   reports: {
     title: 'Laporan Keuangan',
     subtitle: 'Pantau ke mana saja uang Anda mengalir.',
-    pose: 'thumb',
+    pose: 'raja',
   },
 };
 
@@ -75,6 +77,8 @@ export function AppShell() {
     transactions,
     budgets,
     goals,
+    wealth,
+    saveWealth,
     addTransaction,
     updateTransaction,
     deleteTransaction,
@@ -90,11 +94,13 @@ export function AppShell() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('overview');
   const [period, setPeriod] = useState<PeriodFilter>('3m');
+  const [reportSection, setReportSection] = useState<ReportSection>('summary');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SavedTransaction | null>(null);
 
   useEffect(() => {
     let raf = 0;
@@ -140,6 +146,9 @@ export function AppShell() {
   );
 
   const handleOpenAdd = () => {
+    // Gambar popup diunduh lebih dulu supaya langsung muncul saat data tersimpan
+    new Image().src = '/mascot/gajian-lompat.webp';
+    setSaved(null);
     setEditingTx(null);
     setModalOpen(true);
   };
@@ -149,6 +158,13 @@ export function AppShell() {
     setModalOpen(true);
   };
 
+  const saveNew = async (data: Omit<TransactionItem, 'id' | 'ownerId'>) => {
+    primeCheer();
+    await addTransaction(data);
+    setSaved(data);
+  };
+  const closeSaved = useCallback(() => setSaved(null), []);
+
   const handleSaveModal = async (
     data: Omit<TransactionItem, 'id' | 'ownerId'>,
     editingId?: string
@@ -157,8 +173,7 @@ export function AppShell() {
       await updateTransaction(editingId, data);
       showToast('Perubahan transaksi berhasil disimpan.');
     } else {
-      await addTransaction(data);
-      showToast('Transaksi baru berhasil dicatat.');
+      await saveNew(data);
     }
   };
 
@@ -197,7 +212,7 @@ export function AppShell() {
           </button>
 
           <div className="-ml-1 flex h-[68px] min-w-0 flex-1 items-center gap-3 rounded-r-2xl border-2 border-edge bg-surface pr-3.5 pl-4 shadow-card">
-            <nav aria-label="Navigasi utama" className="flex flex-1 items-center gap-0.5 xl:gap-1">
+            <nav aria-label="Navigasi utama" className="flex min-w-0 flex-1 items-center gap-0.5 min-[1340px]:gap-1">
               {NAV_ITEMS.map((item) => {
                 const active = activeTab === item.id;
                 return (
@@ -206,16 +221,16 @@ export function AppShell() {
                     type="button"
                     onClick={() => setActiveTab(item.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 font-display text-[15px] whitespace-nowrap transition-colors ${
+                    className={`inline-flex min-w-0 items-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 font-display text-[15px] whitespace-nowrap transition-colors ${
                       active
                         ? 'border-sage-edge bg-sage font-medium text-on-tint shadow-btn'
                         : 'border-transparent text-ink hover:bg-sunken'
                     }`}
                   >
-                    <span aria-hidden="true" className="hidden text-lg leading-none xl:inline">
+                    <span aria-hidden="true" className="hidden text-lg leading-none min-[1340px]:inline">
                       {item.emoji}
                     </span>
-                    {item.shortLabel}
+                    <span className="truncate">{item.shortLabel}</span>
                   </button>
                 );
               })}
@@ -226,7 +241,7 @@ export function AppShell() {
               Catat
             </button>
 
-            <div className="flex items-center gap-1 border-l-2 border-line pl-2">
+            <div className="flex shrink-0 items-center gap-1 border-l-2 border-line pl-2">
               <IconButton
                 aria-label={darkMode ? 'Mode terang' : 'Mode gelap'}
                 title={darkMode ? 'Mode terang' : 'Mode gelap'}
@@ -416,7 +431,7 @@ export function AppShell() {
 
         {/* Judul halaman dan filter periode */}
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 px-4 pt-5 sm:px-6 lg:px-8 lg:pt-4">
-          <div className="flex min-w-0 items-end gap-4">
+          <div className="flex min-w-0 items-end justify-between gap-3 max-sm:w-full sm:gap-4">
             <div className="min-w-0 pb-1">
               <h1 className="text-[26px] leading-tight font-semibold text-balance text-ink sm:text-[32px]">
                 {page.title}
@@ -424,7 +439,7 @@ export function AppShell() {
               <p className="mt-0.5 text-[15px] text-ink-2 sm:text-base">{page.subtitle}</p>
             </div>
             {page.pose && (
-              <Mascot pose={page.pose} className="no-print -mb-1 hidden h-22 shrink-0 min-[420px]:block" />
+              <Mascot pose={page.pose} className="no-print -mb-1 h-20 shrink-0 sm:h-28" />
             )}
           </div>
 
@@ -446,7 +461,7 @@ export function AppShell() {
             {(activeTab === 'overview' ||
               activeTab === 'transactions' ||
               activeTab === 'heatmap' ||
-              activeTab === 'reports') && (
+              (activeTab === 'reports' && (reportSection === 'summary' || reportSection === 'flow'))) && (
               <Segmented
                 label="Filter rentang waktu"
                 value={period}
@@ -506,13 +521,13 @@ export function AppShell() {
                 <HeatmapView
                   transactions={periodTransactions}
                   onEdit={handleOpenEdit}
+                  onAddNew={handleOpenAdd}
                 />
               )}
 
               {activeTab === 'ocr' && (
                 <OcrScannerView
-                  onSaveTransaction={addTransaction}
-                  onSavedSuccess={() => showToast('Transaksi dari struk OCR berhasil disimpan.')}
+                  onSaveTransaction={saveNew}
                 />
               )}
 
@@ -533,6 +548,10 @@ export function AppShell() {
                 <ReportsView
                   transactions={periodTransactions}
                   allTransactions={transactions}
+                  section={reportSection}
+                  onSectionChange={setReportSection}
+                  wealth={wealth}
+                  onWealthChange={saveWealth}
                 />
               )}
             </motion.div>
@@ -543,9 +562,9 @@ export function AppShell() {
       {/* Compact Mobile Bottom Nav (height 56px, well under 15% of 844px mobile viewport) */}
       <nav
         aria-label="Navigasi cepat bawah"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface border-t-2 border-edge grid grid-cols-5 pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface border-t-2 border-edge grid grid-cols-6 pb-[env(safe-area-inset-bottom)]"
       >
-        {NAV_ITEMS.slice(0, 5).map((item) => {
+        {NAV_ITEMS.map((item) => {
           const active = activeTab === item.id;
           return (
             <button
@@ -553,19 +572,19 @@ export function AppShell() {
               type="button"
               onClick={() => setActiveTab(item.id)}
               aria-current={active ? 'page' : undefined}
-              className={`h-16 flex flex-col items-center justify-center gap-0.5 font-display text-xs ${
+              className={`h-16 flex flex-col items-center justify-center gap-0.5 font-display text-[11px] min-[380px]:text-xs min-w-0 ${
                 active ? 'font-medium text-ink' : 'text-ink-3'
               }`}
             >
               <span
                 aria-hidden="true"
-                className={`rounded-full border-2 px-3 py-0.5 text-lg leading-tight ${
+                className={`rounded-full border-2 px-2.5 py-0.5 text-lg leading-tight ${
                   active ? 'border-sage-edge bg-sage' : 'border-transparent'
                 }`}
               >
                 {item.emoji}
               </span>
-              <span className="truncate max-w-full px-1">{item.shortLabel}</span>
+              <span className="truncate max-w-full">{item.shortLabel}</span>
             </button>
           );
         })}
@@ -581,6 +600,8 @@ export function AppShell() {
         }}
         onSave={handleSaveModal}
       />
+
+      <SuccessDialog saved={saved} onClose={closeSaved} onAddMore={handleOpenAdd} />
 
       {/* Non-intrusive Toast */}
       <AnimatePresence>

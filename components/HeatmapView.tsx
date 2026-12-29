@@ -14,6 +14,7 @@ import {
   formatRupiah,
 } from '@/lib/finance-utils';
 import type { District, TransactionItem } from '@/lib/types';
+import { MapPanel, type MapSelection } from './MapPanel';
 import {
   Card,
   Emoji,
@@ -23,7 +24,6 @@ import {
   TransactionRow,
   btnSecondary,
   heatClass,
-  heatLevel,
 } from './ui';
 
 type HeatmapMode = 'location' | 'calendar' | 'time' | 'matrix';
@@ -31,24 +31,21 @@ type HeatmapMode = 'location' | 'calendar' | 'time' | 'matrix';
 interface HeatmapViewProps {
   transactions: TransactionItem[];
   onEdit: (tx: TransactionItem) => void;
+  onAddNew: () => void;
 }
 
-// Stylized spatial coordinates on a clean 640x360 canvas representing Jabodetabek + key Indonesian hubs
-const ZONE_COORDS: Record<District, { x: number; y: number; short: string }> = {
-  'Jakarta Utara': { x: 256, y: 62, short: 'Jakut' },
-  'Jakarta Barat': { x: 148, y: 122, short: 'Jakbar' },
-  'Jakarta Pusat': { x: 256, y: 134, short: 'Jakpus' },
-  'Jakarta Timur': { x: 358, y: 136, short: 'Jaktim' },
-  'Jakarta Selatan': { x: 256, y: 224, short: 'Jaksel' },
-  'Tangerang & BSD': { x: 86, y: 212, short: 'Tangerang / BSD' },
-  'Bekasi & Depok': { x: 392, y: 230, short: 'Bekasi / Depok' },
-  Bandung: { x: 472, y: 294, short: 'Bandung' },
-  Surabaya: { x: 568, y: 226, short: 'Surabaya' },
-  'Online & Digital': { x: 520, y: 82, short: 'Online / Digital' },
-  Lainnya: { x: 96, y: 300, short: 'Lainnya' },
+const SHORT_DISTRICT: Partial<Record<District, string>> = {
+  'Jakarta Utara': 'Jakut',
+  'Jakarta Barat': 'Jakbar',
+  'Jakarta Pusat': 'Jakpus',
+  'Jakarta Timur': 'Jaktim',
+  'Jakarta Selatan': 'Jaksel',
+  'Tangerang & BSD': 'Tangerang / BSD',
+  'Bekasi & Depok': 'Bekasi / Depok',
+  'Online & Digital': 'Online',
 };
 
-export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
+export function HeatmapView({ transactions, onEdit, onAddNew }: HeatmapViewProps) {
   const [mode, setMode] = useState<HeatmapMode>('location');
   const [selectedDistrict, setSelectedDistrict] = useState<District | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -58,6 +55,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
   } | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [selectedMerchant, setSelectedMerchant] = useState<string | null>(null);
+  const [selectedSpot, setSelectedSpot] = useState<MapSelection | null>(null);
 
   const expenses = useMemo(
     () => transactions.filter((t) => t.type === 'expense'),
@@ -83,7 +81,8 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
     Boolean(selectedDate) ||
     Boolean(selectedTimeCell) ||
     Boolean(selectedCategory) ||
-    Boolean(selectedMerchant);
+    Boolean(selectedMerchant) ||
+    Boolean(selectedSpot);
 
   const clearFilters = () => {
     setSelectedDistrict(null);
@@ -91,6 +90,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
     setSelectedTimeCell(null);
     setSelectedCategory(null);
     setSelectedMerchant(null);
+    setSelectedSpot(null);
   };
 
   const filteredTx = useMemo(() => {
@@ -99,6 +99,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
       if (selectedDate && t.date !== selectedDate) return false;
       if (selectedCategory && t.category !== selectedCategory) return false;
       if (selectedMerchant && t.merchant !== selectedMerchant) return false;
+      if (selectedSpot && !selectedSpot.txIds.includes(t.id)) return false;
       if (selectedTimeCell) {
         const jsDay = new Date(`${t.date}T12:00:00`).getDay();
         const dayIndex = jsDay === 0 ? 6 : jsDay - 1;
@@ -116,6 +117,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
     selectedTimeCell,
     selectedCategory,
     selectedMerchant,
+    selectedSpot,
   ]);
 
   const activeFilterSummary = useMemo(() => {
@@ -123,6 +125,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
     if (selectedDistrict) parts.push(selectedDistrict);
     if (selectedCategory) parts.push(selectedCategory);
     if (selectedMerchant) parts.push(selectedMerchant);
+    if (selectedSpot) parts.push(selectedSpot.label);
     if (selectedDate) parts.push(formatDateId(selectedDate, 'long'));
     if (selectedTimeCell) {
       parts.push(
@@ -136,6 +139,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
     selectedMerchant,
     selectedDate,
     selectedTimeCell,
+    selectedSpot,
   ]);
 
   // Group calendar days into 12 columns of 7 rows
@@ -149,7 +153,31 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
 
   return (
     <div className="space-y-6">
-      {/* Summary Insights Strip */}
+      <Segmented
+        label="Jenis peta pengeluaran"
+        value={mode}
+        onChange={(next) => {
+          clearFilters();
+          setMode(next);
+        }}
+        options={[
+          { id: 'location', label: 'Peta', icon: MapPin },
+          { id: 'calendar', label: 'Kalender', icon: Calendar },
+          { id: 'time', label: 'Jam', icon: Clock },
+          { id: 'matrix', label: 'Kategori', icon: Grid3X3 },
+        ]}
+      />
+
+      {mode === 'location' && (
+        <MapPanel
+          transactions={expenses}
+          selectedKey={selectedSpot?.key ?? null}
+          onSelect={setSelectedSpot}
+          onAddNew={onAddNew}
+        />
+      )}
+
+      {mode !== 'location' && (
       <Card className="p-0 sm:p-0">
         <dl className="grid divide-y-2 divide-line md:grid-cols-3 md:divide-x-2 md:divide-y-0">
           {[
@@ -187,211 +215,14 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
           ))}
         </dl>
       </Card>
+      )}
 
-      {/* Main Heatmap Panel */}
+      {mode !== 'location' && (
       <Card className="space-y-5">
         <SectionHeading
-          title={<>Sebaran pengeluaran<Emoji>🗺️</Emoji></>}
-          description="Pilih area, tanggal, atau jam untuk melihat transaksinya di bawah."
-          action={
-            <Segmented
-              label="Jenis peta pengeluaran"
-              value={mode}
-              onChange={setMode}
-              options={[
-                { id: 'location', label: 'Wilayah', icon: MapPin },
-                { id: 'calendar', label: 'Kalender', icon: Calendar },
-                { id: 'time', label: 'Jam', icon: Clock },
-                { id: 'matrix', label: 'Kategori', icon: Grid3X3 },
-              ]}
-            />
-          }
+          title={<>Sebaran pengeluaran<Emoji>🔥</Emoji></>}
+          description="Pilih tanggal, jam, atau kategori untuk melihat transaksinya di bawah."
         />
-
-        {/* Mode 1: Spatial Map + Ranked District Heat List */}
-        {mode === 'location' && (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
-            <div className="xl:col-span-7 rounded-xl border-2 border-line-strong bg-sunken/60 p-4 flex flex-col">
-              <div className="mb-2 flex justify-end">
-                <HeatLegend />
-              </div>
-
-              <div className="my-auto overflow-x-auto">
-                <svg
-                  viewBox="0 0 640 360"
-                  className="block aspect-[16/9] w-full min-w-[540px]"
-                  role="img"
-                  aria-label="Peta panas lokasi pembayaran berdasarkan wilayah"
-                >
-                  <defs>
-                    <radialGradient id="heatGlow" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stopColor="var(--heat-3)" stopOpacity="0.4" />
-                      <stop offset="100%" stopColor="var(--heat-3)" stopOpacity="0" />
-                    </radialGradient>
-                  </defs>
-
-                  {/* Stylized Jabodetabek ring & corridor lines */}
-                  <ellipse
-                    cx="256"
-                    cy="152"
-                    rx="172"
-                    ry="114"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.2"
-                    strokeDasharray="5 5"
-                    className="text-line-strong"
-                  />
-                  <line
-                    x1="256"
-                    y1="152"
-                    x2="472"
-                    y2="294"
-                    stroke="currentColor"
-                    strokeWidth="1"
-                    strokeDasharray="3 4"
-                    className="text-line-strong"
-                  />
-                  <line
-                    x1="472"
-                    y1="294"
-                    x2="568"
-                    y2="226"
-                    stroke="currentColor"
-                    strokeWidth="1"
-                    strokeDasharray="3 4"
-                    className="text-line-strong"
-                  />
-                  <text
-                    x="256"
-                    y="26"
-                    textAnchor="middle"
-                    className="fill-ink-3 text-xs font-medium"
-                  >
-                    Zona Jabodetabek
-                  </text>
-
-                  {/* Heatmap Nodes */}
-                  {districtStats.map((d) => {
-                    const coord = ZONE_COORDS[d.district];
-                    const isSelected = selectedDistrict === d.district;
-                    const glowRadius = d.amount > 0 ? 30 + d.intensity * 62 : 0;
-                    const coreRadius = d.amount > 0 ? 11 + d.intensity * 18 : 7;
-                    const level = heatLevel(d.intensity);
-
-                    return (
-                      <g
-                        key={d.district}
-                        onClick={() => {
-                          setSelectedDate(null);
-                          setSelectedTimeCell(null);
-                          setSelectedMerchant(null);
-                          setSelectedDistrict(isSelected ? null : d.district);
-                        }}
-                        className="cursor-pointer group"
-                      >
-                        {glowRadius > 0 && (
-                          <circle
-                            cx={coord.x}
-                            cy={coord.y}
-                            r={glowRadius}
-                            fill="url(#heatGlow)"
-                          />
-                        )}
-                        <circle
-                          cx={coord.x}
-                          cy={coord.y}
-                          r={coreRadius}
-                          fill={`var(--heat-${level})`}
-                          stroke={isSelected ? 'var(--stitch)' : 'var(--surface)'}
-                          strokeWidth={isSelected ? 4 : 2}
-                        />
-                        {d.count > 0 && (
-                          <text
-                            x={coord.x}
-                            y={coord.y + 4}
-                            textAnchor="middle"
-                            fill={`var(--heat-ink-${level})`}
-                            className="pointer-events-none text-xs font-bold"
-                          >
-                            {d.count}
-                          </text>
-                        )}
-                        <text
-                          x={coord.x}
-                          y={coord.y + coreRadius + 15}
-                          textAnchor="middle"
-                          className="fill-ink text-[13px] font-semibold pointer-events-none"
-                        >
-                          {coord.short}
-                        </text>
-                        {d.amount > 0 && (
-                          <text
-                            x={coord.x}
-                            y={coord.y + coreRadius + 28}
-                            textAnchor="middle"
-                            className="fill-ink-2 text-xs pointer-events-none"
-                          >
-                            {formatRupiah(d.amount, true)}
-                          </text>
-                        )}
-                      </g>
-                    );
-                  })}
-                </svg>
-              </div>
-              <p className="mt-2 text-xs text-ink-3">
-                Angka di dalam lingkaran adalah jumlah pembayaran. Letak area disederhanakan.
-              </p>
-            </div>
-
-            <div className="xl:col-span-5 flex flex-col gap-1">
-              {districtStats.filter((d) => d.amount > 0).length === 0 ? (
-                <div className="flex-1 flex items-center justify-center rounded-xl border border-dashed border-line-strong p-8 text-sm text-ink-3 text-center">
-                  Belum ada data pengeluaran dengan wilayah tercatat.
-                </div>
-              ) : (
-                districtStats
-                  .filter((d) => d.amount > 0)
-                  .map((d) => {
-                    const isSelected = selectedDistrict === d.district;
-                    return (
-                      <button
-                        key={d.district}
-                        type="button"
-                        onClick={() => {
-                          setSelectedDate(null);
-                          setSelectedTimeCell(null);
-                          setSelectedMerchant(null);
-                          setSelectedDistrict(isSelected ? null : d.district);
-                        }}
-                        aria-pressed={isSelected}
-                        className={`rounded-lg px-3 py-2 text-left transition-colors ${
-                          isSelected ? 'bg-brand-soft' : 'hover:bg-sunken'
-                        }`}
-                      >
-                        <span className="flex items-baseline justify-between gap-3 text-sm">
-                          <span className="min-w-0 truncate font-semibold text-ink">
-                            {d.district}
-                            <span className="ml-2 font-normal text-ink-3">{d.count}x</span>
-                          </span>
-                          <span className="shrink-0 font-bold text-ink tabular-nums">
-                            {formatRupiah(d.amount)}
-                          </span>
-                        </span>
-                        <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-sunken-strong">
-                          <span
-                            className="block h-full rounded-full bg-(--heat-3)"
-                            style={{ width: `${Math.max(1, Math.round(d.intensity * 100))}%` }}
-                          />
-                        </span>
-                      </button>
-                    );
-                  })
-              )}
-            </div>
-          </div>
-        )}
 
         {/* Mode 2: 12-week Daily Calendar Heatmap */}
         {mode === 'calendar' && (
@@ -517,7 +348,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                         key={dist}
                         className="text-center font-medium text-ink-2 px-1 pb-1"
                       >
-                        {ZONE_COORDS[dist]?.short ?? dist}
+                        {SHORT_DISTRICT[dist] ?? dist}
                       </th>
                     ))}
                     <th className="text-right font-medium text-ink-3 px-2 pb-1">
@@ -573,9 +404,11 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
           </div>
         )}
       </Card>
+      )}
 
       {/* Merchant Density Heatmap Tiles */}
-      <Card className=" space-y-4">
+      {mode !== 'location' && (
+      <Card className="space-y-4">
         <SectionHeading
           title="Tempat yang paling sering dikunjungi"
           description="Semakin pekat warnanya, semakin besar uang yang keluar di sana."
@@ -609,7 +442,7 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
                     {formatRupiah(m.amount, true)}
                   </p>
                   <p className="text-xs truncate mt-0.5">
-                    {m.count}x di {ZONE_COORDS[m.district]?.short ?? m.district}
+                    {m.count}x di {SHORT_DISTRICT[m.district] ?? m.district}
                   </p>
                 </button>
               );
@@ -617,11 +450,12 @@ export function HeatmapView({ transactions, onEdit }: HeatmapViewProps) {
           </div>
         )}
       </Card>
+      )}
 
       {/* Linked Filtered Transaction List */}
       <Card className="overflow-hidden p-0 sm:p-0">
         <SectionHeading
-          title={hasFilter ? activeFilterSummary : 'Semua pengeluaran di peta'}
+          title={hasFilter ? activeFilterSummary : 'Semua pengeluaran periode ini'}
           description={
             <span className="tabular-nums">
               {filteredTx.length} transaksi, total{' '}

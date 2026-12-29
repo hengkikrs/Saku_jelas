@@ -24,13 +24,14 @@ import {
   type TransactionItem,
 } from '@/lib/types';
 import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import type { GeoPoint } from '@/lib/geo';
+import { LocationField } from './LocationField';
 import { Card, SectionHeading, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
 
 interface OcrScannerViewProps {
   onSaveTransaction: (
     data: Omit<TransactionItem, 'id' | 'ownerId'>
   ) => Promise<void>;
-  onSavedSuccess: () => void;
 }
 
 const SAMPLE_RECEIPTS = [
@@ -63,7 +64,6 @@ function blobToBase64(blob: Blob): Promise<string> {
 
 export function OcrScannerView({
   onSaveTransaction,
-  onSavedSuccess,
 }: OcrScannerViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -88,9 +88,11 @@ export function OcrScannerView({
   const [date, setDate] = useState(getTodayDateStr());
   const [time, setTime] = useState('12:00');
   const [notes, setNotes] = useState('');
+  const [point, setPoint] = useState<GeoPoint | null>(null);
 
   const applyOcrData = (data: OcrReceiptResult) => {
     setOcrResult(data);
+    setPoint(null);
     setMerchant(data.merchant);
     setTitle(data.title);
     setTotal(String(data.total || ''));
@@ -226,6 +228,8 @@ export function OcrScannerView({
         paymentMethod,
         location: location.trim(),
         district,
+        lat: point?.lat,
+        lng: point?.lng,
         date,
         time,
         notes: notes.trim(),
@@ -235,7 +239,6 @@ export function OcrScannerView({
       setSaveNotice(
         `Transaksi "${merchant.trim()}" sebesar ${formatRupiah(numericTotal)} berhasil disimpan!`
       );
-      onSavedSuccess();
     } catch {
       setScanError('Gagal menyimpan transaksi hasil pindai. Coba lagi.');
     } finally {
@@ -622,6 +625,21 @@ export function OcrScannerView({
                   />
                 </div>
               </div>
+
+              {ocrResult && (
+                <LocationField
+                  key={`${ocrResult.merchant}-${ocrResult.date}-${ocrResult.time}`}
+                  point={point}
+                  onPointChange={setPoint}
+                  auto
+                  onPlace={(place) => {
+                    // Alamat di struk lebih tepat daripada nama jalan dari GPS
+                    if (location.trim()) return;
+                    setLocation(place.label);
+                    setDistrict(place.district);
+                  }}
+                />
+              )}
 
               {/* Line items detected */}
               {ocrResult && ocrResult.items.length > 0 && (

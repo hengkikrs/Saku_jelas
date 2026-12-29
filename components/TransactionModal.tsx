@@ -16,6 +16,8 @@ import {
   type TransactionType,
 } from '@/lib/types';
 import { getTodayDateStr, normalizeDistrict } from '@/lib/finance-utils';
+import type { GeoPoint } from '@/lib/geo';
+import { LocationField } from './LocationField';
 import { IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
 
 interface TransactionModalProps {
@@ -68,6 +70,13 @@ function TransactionModalInner({
   const [district, setDistrict] = useState<District>(
     editing?.district ?? 'Jakarta Selatan'
   );
+  const [point, setPoint] = useState<GeoPoint | null>(
+    editing?.lat !== undefined && editing.lng !== undefined
+      ? { lat: editing.lat, lng: editing.lng }
+      : null
+  );
+  // Nama tempat dari peta hanya menggantikan isian otomatis, bukan yang diketik pengguna
+  const [locationTyped, setLocationTyped] = useState(Boolean(editing?.location));
   const [date, setDate] = useState(editing?.date ?? getTodayDateStr(now));
   const [time, setTime] = useState(
     editing?.time ??
@@ -128,6 +137,8 @@ function TransactionModalInner({
           paymentMethod,
           location: location.trim(),
           district,
+          lat: point?.lat,
+          lng: point?.lng,
           date,
           time,
           notes: notes.trim(),
@@ -177,7 +188,7 @@ function TransactionModalInner({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 w-full max-w-lg max-h-[92dvh] overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl border-2 border-edge"
+            className="relative z-10 w-full max-w-lg max-h-[92dvh] overflow-x-hidden overflow-y-auto bg-surface rounded-t-2xl sm:rounded-2xl border-2 border-edge"
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-line sticky top-0 bg-surface z-10">
               <h2
@@ -319,6 +330,17 @@ function TransactionModalInner({
                 </div>
               </div>
 
+              <LocationField
+                point={point}
+                onPointChange={setPoint}
+                auto={!editing}
+                onPlace={(place) => {
+                  if (locationTyped) return;
+                  setLocation(place.label);
+                  setDistrict(place.district);
+                }}
+              />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label
@@ -352,7 +374,10 @@ function TransactionModalInner({
                     type="text"
                     maxLength={BLUEPRINT_LIMITS.locationMax}
                     value={location}
-                    onChange={(e) => setLocation(e.target.value)}
+                    onChange={(e) => {
+                      setLocation(e.target.value);
+                      setLocationTyped(e.target.value.trim() !== '');
+                    }}
                     onBlur={handleLocationBlur}
                     placeholder="Misal: Kemang Raya"
                     className={fieldClass}

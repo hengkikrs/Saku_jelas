@@ -258,6 +258,29 @@ export function SignedAmount({ tx, className }: { tx: TransactionItem; className
   );
 }
 
+/** Angka satu baris yang mengecil sendiri supaya tidak pernah keluar dari kartunya. */
+export function FitText({
+  children,
+  max,
+  className,
+}: {
+  children: string;
+  /** Ukuran huruf terbesar dalam piksel */
+  max: number;
+  className?: string;
+}) {
+  return (
+    <span className={cn('@container block min-w-0', className)}>
+      <span
+        className="block whitespace-nowrap"
+        style={{ fontSize: `min(${max}px, ${(100 / (children.length * 0.6)).toFixed(2)}cqw)` }}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
 /** Satu baris transaksi, dipakai di Ringkasan, Peta, dan Transaksi versi ponsel. */
 export function TransactionRow({
   tx,

@@ -1,4 +1,4 @@
-import type { BudgetItem, GoalItem, TransactionItem } from './types';
+import type { BudgetItem, GoalItem, TransactionItem, WealthData } from './types';
 
 function daysAgoDate(daysAgo: number): string {
   const base = new Date();
@@ -712,4 +712,33 @@ export function createSeedGoals(ownerId = 'demo-local'): GoalItem[] {
 export function createCompactCloudSeedTransactions(ownerId: string): TransactionItem[] {
   // Capped at <= 10 docs for quota-friendly explicit user-triggered Firestore seeding
   return createSeedTransactions(ownerId).slice(0, 10);
+}
+
+export function createSeedWealth(): WealthData {
+  return {
+    openingBalance: 9500000,
+    items: [
+      {
+        id: 'wealth-reksadana',
+        name: 'Reksa dana',
+        kind: 'asset',
+        values: [
+          { date: daysAgoDate(150), value: 9000000 },
+          { date: daysAgoDate(75), value: 10800000 },
+          { date: daysAgoDate(12), value: 12500000 },
+        ],
+      },
+      { id: 'wealth-motor', name: 'Motor', kind: 'asset', values: [{ date: daysAgoDate(150), value: 14000000 }] },
+      {
+        id: 'wealth-laptop',
+        name: 'Cicilan laptop',
+        kind: 'debt',
+        values: [
+          { date: daysAgoDate(150), value: 9600000 },
+          { date: daysAgoDate(80), value: 7200000 },
+          { date: daysAgoDate(20), value: 4800000 },
+        ],
+      },
+    ],
+  };
 }

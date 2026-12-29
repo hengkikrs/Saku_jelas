@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { computeMapPlaces, computeMapZones, decodeLocation, districtFromAddress, encodeLocation, resolvePoint } from './geo';
+import {
+  computeMoneyFlow,
+  computeMonthCalendar,
+  computeNetWorthAt,
+  computeNetWorthSeries,
+  shiftMonth,
+  withNewValue,
+} from './insights';
+import { BLUEPRINT_LIMITS, type TransactionItem, type WealthData } from './types';
+
+let n = 0;
+const tx = (over: Partial<TransactionItem>): TransactionItem => ({
+  id: `t${++n}`,
+  ownerId: 'u',
+  title: 'x',
+  merchant: 'Toko',
+  type: 'expense',
+  amount: 1000,
+  category: 'Makanan & Minuman',
+  paymentMethod: 'QRIS',
+  location: '',
+  district: 'Lainnya',
+  date: '2026-12-10',
+  time: '10:00',
+  notes: '',
+  receiptSource: 'manual',
+  itemsSummary: '',
+  ...over,
+});
+
+test('titik GPS bertahan bolak-balik di kolom lokasi dan tidak melewati batas panjang', () => {
+  const raw = encodeLocation('Warung Bu Tini, Kemang', -6.262219, 106.815861);
+  assert.equal(raw, 'Warung Bu Tini, Kemang [gps:-6.26222,106.81586]');
+  assert.deepEqual(decodeLocation(raw), { location: 'Warung Bu Tini, Kemang', lat: -6.26222, lng: 106.81586 });
+  const long = encodeLocation('a'.repeat(300), -6.2, 106.8);
+  assert.ok(long.length <= BLUEPRINT_LIMITS.locationMax);
+  assert.equal(decodeLocation(long).lat, -6.2);
+  assert.deepEqual(decodeLocation('Kemang'), { location: 'Kemang' });
+  assert.equal(encodeLocation('', -6.2, 106.8), '[gps:-6.20000,106.80000]');
+  assert.deepEqual(decodeLocation('[gps:-6.20000,106.80000]'), { location: '', lat: -6.2, lng: 106.8 });
+});
+
+test('titik peta: GPS lebih dulu, lalu alamat dikenal, lalu tengah wilayah; daring tidak dipetakan', () => {
+  assert.deepEqual(resolvePoint(tx({ lat: -7.8, lng: 110.37 })), { lat: -7.8, lng: 110.37, approx: false });
+  assert.equal(resolvePoint(tx({ location: 'Jl. Braga, Bandung', district: 'Bandung' }))?.approx, false);
+  assert.equal(resolvePoint(tx({ location: 'entah', district: 'Bandung' }))?.approx, true);
+  assert.equal(resolvePoint(tx({ district: 'Online & Digital' })), null);
+  assert.equal(resolvePoint(tx({ district: 'Lainnya' })), null);
+});
+
+test('zona menggabungkan tempat berdekatan dan memisahkan kota lain', () => {
+  const { places, unmapped } = computeMapPlaces([
+    tx({ merchant: 'A', lat: -6.262, lng: 106.815, amount: 300 }),
+    tx({ merchant: 'A', lat: -6.2621, lng: 106.8151, amount: 100 }),
+    tx({ merchant: 'B', lat: -6.265, lng: 106.818, amount: 200 }),
+    tx({ merchant: 'C', lat: -7.28, lng: 112.75, amount: 400 }),
+    tx({ merchant: 'D', district: 'Online & Digital', amount: 999 }),
+    tx({ merchant: 'Gaji', type: 'income', lat: -6.2, lng: 106.8, amount: 9999 }),
+  ]);
+  assert.equal(places.length, 3);
+  assert.equal(unmapped.length, 1);
+  const zones = computeMapZones(places);
+  assert.deepEqual(zones.map((z) => [z.amount, z.count, z.share]), [[600, 3, 60], [400, 1, 40]]);
+});
+
+test('wilayah dari alamat hanya melihat nama kota', () => {
+  assert.equal(districtFromAddress({ city: 'Jakarta Selatan' }), 'Jakarta Selatan');
+  assert.equal(districtFromAddress({ road: 'Jalan Riau', city: 'Pekanbaru', state: 'Riau' }), 'Lainnya');
+  assert.equal(districtFromAddress({ county: 'Kabupaten Bandung Barat' }), 'Bandung');
+});
+
+test('kalender: hari pertama, total bulan, dan bulan lain tidak ikut', () => {
+  const cal = computeMonthCalendar(
+    [
+      tx({ date: '2026-12-01', amount: 50 }),
+      tx({ date: '2026-12-31', amount: 70, type: 'income', category: 'Gaji & Usaha' }),
+      tx({ date: '2026-11-30', amount: 999 }),
+    ],
+    '2026-12'
+  );
+  assert.equal(cal.leading, 1); // 1 Desember 2026 hari Selasa
+  assert.equal(cal.days.length, 31);
+  assert.deepEqual([cal.income, cal.expense, cal.maxExpense], [70, 50, 50]);
+  assert.equal(shiftMonth('2026-01', -1), '2025-12');
+  assert.equal(shiftMonth('2026-12', 1), '2027-01');
+});
+
+test('sankey seimbang saat surplus maupun defisit', () => {
+  const check = (list: TransactionItem[], extra: string) => {
+    const flow = computeMoneyFlow(list, 800, 4);
+    const side = (kinds: string[]) => flow.nodes.filter((x) => kinds.includes(x.kind)).reduce((s, x) => s + x.value, 0);
+    assert.equal(side(['income', 'reserve']), flow.total);
+    assert.equal(side(['expense', 'saved']), flow.total);
+    assert.ok(flow.nodes.some((x) => x.id === extra));
+    for (const node of flow.nodes) assert.ok(node.y >= -0.01 && node.y + node.height <= flow.height + 0.01);
+  };
+  const spend = (['Makanan & Minuman', 'Hiburan', 'Kesehatan', 'Transportasi', 'Lainnya'] as const).map((category, i) =>
+    tx({ category, amount: 100 * (i + 1) })
+  );
+  check([tx({ type: 'income', category: 'Gaji & Usaha', amount: 5000 }), ...spend], 'saved');
+  check([tx({ type: 'income', category: 'Gaji & Usaha', amount: 500 }), ...spend], 'reserve');
+  assert.equal(computeMoneyFlow([], 800).nodes.length, 0);
+});
+
+test('kekayaan bersih mengikuti transaksi dan riwayat nilai', () => {
+  const wealth: WealthData = {
+    openingBalance: 1000,
+    items: [
+      { id: 'a', name: 'Dana', kind: 'asset', values: [{ date: '2026-10-05', value: 500 }, { date: '2026-12-05', value: 800 }] },
+      { id: 'd', name: 'Utang', kind: 'debt', values: [{ date: '2026-10-05', value: 300 }] },
+    ],
+  };
+  const list = [
+    tx({ date: '2026-11-02', type: 'income', category: 'Gaji & Usaha', amount: 2000 }),
+    tx({ date: '2026-12-10', amount: 400 }),
+  ];
+  assert.deepEqual(computeNetWorthAt(list, wealth, '2026-12-29'), { cash: 2600, assets: 800, debts: 300, net: 3100 });
+  const series = computeNetWorthSeries(list, wealth, 3, '2026-12-29');
+  assert.deepEqual(series.map((p) => [p.month, p.net]), [['2026-10', 1200], ['2026-11', 3200], ['2026-12', 3100]]);
+  const updated = withNewValue(withNewValue(wealth.items[1], 200, '2026-12-29'), 150, '2026-12-29');
+  assert.deepEqual(updated.values.at(-1), { date: '2026-12-29', value: 150 });
+  assert.equal(updated.values.length, 2);
+});

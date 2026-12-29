@@ -18,6 +18,7 @@ import { Mascot } from './Mascot';
 import {
   Card,
   Emoji,
+  FitText,
   ProgressBar,
   SectionHeading,
   TONE_TEXT,
@@ -58,18 +59,18 @@ function TintCard({
   children?: React.ReactNode;
 }) {
   return (
-    <div className={`rounded-2xl border-2 p-4 text-on-tint shadow-card sm:px-5 ${className}`}>
+    <div className={`min-w-0 rounded-2xl border-2 p-4 text-on-tint shadow-card sm:px-5 ${className}`}>
       <div className="flex items-start justify-between gap-2">
         <dt className="font-display text-[17px]">{label}</dt>
         <span aria-hidden="true" className="text-3xl leading-none">
           {emoji}
         </span>
       </div>
-      <dd className="mt-1 font-display text-[26px] leading-tight sm:text-xl xl:text-[26px] font-semibold whitespace-nowrap">
-        {value}
+      <dd className="mt-1 font-display leading-tight font-semibold">
+        <FitText max={27}>{value}</FitText>
       </dd>
       {children}
-      <dd className="mt-2.5 w-fit rounded-full bg-white/50 px-3 py-0.5 text-sm font-semibold sm:text-xs xl:text-sm">
+      <dd className="mt-2.5 w-fit max-w-full truncate rounded-full bg-white/50 px-3 py-0.5 text-sm font-semibold sm:text-xs xl:text-sm">
         {note}
       </dd>
     </div>
@@ -124,7 +125,7 @@ export function OverviewView({
   if (isCloudEmpty) {
     return (
       <Card className="mx-auto mt-6 max-w-2xl space-y-6 text-center sm:p-12">
-        <Mascot pose="piggy" className="mx-auto h-32" />
+        <Mascot pose="nabung" className="mx-auto h-48" />
         <div className="space-y-2">
           <h2 className="text-2xl font-bold text-balance text-ink">Saku Anda masih kosong</h2>
           <p className="mx-auto max-w-lg leading-relaxed text-ink-2">
@@ -157,6 +158,7 @@ export function OverviewView({
       : summary.savingsRate >= 0
         ? 'Di bawah target 20%'
         : 'Belum ada sisa';
+  const pose = summary.netBalance < 0 ? 'bokek' : summary.savingsRate >= 20 ? 'santai' : 'mikir';
   const mood =
     summary.netBalance < 0
       ? 'Pengeluaran melebihi pemasukan. Cek kategori terbesarnya.'
@@ -169,12 +171,12 @@ export function OverviewView({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-6 lg:col-span-2">
           <Card className="flex items-center gap-4 py-4 sm:gap-6 sm:py-4">
-            <Mascot pose="nap" className="h-16 shrink-0 sm:h-26" />
-            <div className="min-w-0">
+            <Mascot pose={pose} className="h-24 shrink-0 sm:-my-1 sm:h-36" />
+            <div className="min-w-0 flex-1">
               <h2 className="text-base font-medium text-ink-2 sm:text-xl">Isi saku periode ini</h2>
-              <p className="font-display text-[28px] leading-tight font-semibold whitespace-nowrap text-ink sm:text-[40px]">
+              <FitText max={42} className="font-display leading-tight font-semibold text-ink">
                 {formatRupiah(summary.netBalance)}
-              </p>
+              </FitText>
               <p className="mt-0.5 text-sm text-ink-2 sm:text-base">{mood}</p>
             </div>
           </Card>
@@ -217,7 +219,7 @@ export function OverviewView({
             {recentTx.length === 0 ? (
               <p className="p-8 text-center text-sm text-ink-3">Belum ada transaksi pada periode ini.</p>
             ) : (
-              <ul className="grid flex-1 auto-rows-fr divide-y divide-line border-t border-line">
+              <ul className="grid flex-1 auto-rows-fr grid-cols-1 divide-y divide-line border-t border-line">
                 {recentTx.map((tx) => (
                   <TransactionRow key={tx.id} tx={tx} onEdit={onEdit} onDelete={onDelete} />
                 ))}

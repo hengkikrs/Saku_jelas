@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { Download, Printer } from 'lucide-react';
+import { CalendarDays, ChartColumn, Download, Gem, Printer, Waves } from 'lucide-react';
 import {
   buildTransactionsCsv,
   computeCategoryBreakdown,
@@ -10,17 +10,33 @@ import {
   computeSummary,
   formatRupiah,
 } from '@/lib/finance-utils';
-import type { TransactionItem } from '@/lib/types';
+import type { TransactionItem, WealthData } from '@/lib/types';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
-import { Card, Emoji, Pill, ProgressBar, SectionHeading, btnPrimary, btnSecondary } from './ui';
+import { FlowCalendar } from './FlowCalendar';
+import { MoneySankey } from './MoneySankey';
+import { NetWorth } from './NetWorth';
+import { Card, Emoji, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSecondary } from './ui';
 
 interface ReportsViewProps {
   transactions: TransactionItem[];
   allTransactions: TransactionItem[];
+  section: ReportSection;
+  onSectionChange: (next: ReportSection) => void;
+  wealth: WealthData;
+  onWealthChange: (next: WealthData) => void;
 }
 
-export function ReportsView({ transactions, allTransactions }: ReportsViewProps) {
+export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth';
+
+export function ReportsView({
+  transactions,
+  allTransactions,
+  section,
+  onSectionChange,
+  wealth,
+  onWealthChange,
+}: ReportsViewProps) {
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const trend = useMemo(
     () => computeMonthlyTrend(allTransactions),
@@ -60,6 +76,25 @@ export function ReportsView({ transactions, allTransactions }: ReportsViewProps)
 
   return (
     <div className="space-y-6">
+      <Segmented
+        label="Bagian laporan"
+        value={section}
+        onChange={onSectionChange}
+        className="no-print"
+        options={[
+          { id: 'summary', label: 'Ringkasan', icon: ChartColumn },
+          { id: 'calendar', label: 'Kalender', icon: CalendarDays },
+          { id: 'flow', label: 'Aliran uang', icon: Waves },
+          { id: 'worth', label: 'Kekayaan bersih', icon: Gem },
+        ]}
+      />
+      {section === 'calendar' && <FlowCalendar transactions={allTransactions} />}
+      {section === 'flow' && <MoneySankey transactions={transactions} />}
+      {section === 'worth' && (
+        <NetWorth transactions={allTransactions} wealth={wealth} onChange={onWealthChange} />
+      )}
+      {section === 'summary' && (
+        <>
       <Card>
         <SectionHeading
           title={<>Ringkasan periode ini<Emoji>🧮</Emoji></>}
@@ -140,6 +175,8 @@ export function ReportsView({ transactions, allTransactions }: ReportsViewProps)
           )}
         </Card>
       </div>
+        </>
+      )}
     </div>
   );
 }

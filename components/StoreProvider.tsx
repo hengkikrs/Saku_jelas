@@ -32,19 +32,25 @@ import {
   type GoalColor,
   type GoalItem,
   type TransactionItem,
+  type WealthData,
 } from '@/lib/types';
 import {
   createCompactCloudSeedTransactions,
   createSeedBudgets,
   createSeedGoals,
   createSeedTransactions,
+  createSeedWealth,
 } from '@/lib/seed-data';
 import { getCurrentMonthKey } from '@/lib/finance-utils';
+import { decodeLocation, encodeLocation, isValidPoint } from '@/lib/geo';
 
 // Awalan lama "sakujelas" dipertahankan agar catatan lokal pengguna tidak hilang
 const LOCAL_TX_KEY = 'sakujelas_local_transactions_v1';
 const LOCAL_BUDGET_KEY = 'sakujelas_local_budgets_v1';
 const LOCAL_GOAL_KEY = 'sakujelas_local_goals_v1';
+// Aset dan utang belum punya tempat di aturan Firestore, jadi selalu disimpan di perangkat
+const wealthKey = (uid: string | null) => `cuanchill_wealth_v1_${uid ?? 'local'}`;
+const EMPTY_WEALTH: WealthData = { openingBalance: 0, items: [] };
 
 interface StoreContextValue {
   mode: 'local' | 'cloud';
@@ -53,6 +59,8 @@ interface StoreContextValue {
   transactions: TransactionItem[];
   budgets: BudgetItem[];
   goals: GoalItem[];
+  wealth: WealthData;
+  saveWealth: (next: WealthData) => void;
   addTransaction: (input: Omit<TransactionItem, 'id' | 'ownerId'>) => Promise<void>;
   updateTransaction: (
     id: string,
@@ -92,6 +100,22 @@ function clampAmount(val: number, allowZero = false): number {
   return Math.max(1, Math.min(BLUEPRINT_LIMITS.amountMax, n));
 }
 
+/** Titik GPS hanya ikut bila lengkap dan masuk akal. */
+function pickPoint(input: { lat?: number; lng?: number }): { lat?: number; lng?: number } {
+  return isValidPoint(input.lat, input.lng) ? { lat: input.lat, lng: input.lng } : {};
+}
+
+function loadWealth(uid: string | null): WealthData {
+  try {
+    const raw = window.localStorage.getItem(wealthKey(uid));
+    const parsed = raw ? (JSON.parse(raw) as WealthData) : null;
+    if (parsed && Number.isFinite(parsed.openingBalance) && Array.isArray(parsed.items)) return parsed;
+  } catch {
+    // data rusak: mulai dari awal
+  }
+  return uid ? EMPTY_WEALTH : createSeedWealth();
+}
+
 function sortTx(items: TransactionItem[]): TransactionItem[] {
   return [...items].sort((a, b) => {
     const dtA = `${a.date} ${a.time}`;
@@ -123,6 +147,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [budgets, setBudgets] = useState<BudgetItem[]>([]);
   const [goals, setGoals] = useState<GoalItem[]>([]);
+  const [wealth, setWealth] = useState<WealthData>(EMPTY_WEALTH);
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -160,6 +185,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setTransactions(sortTx(loadLocal(LOCAL_TX_KEY, () => createSeedTransactions('demo-local'))));
       setBudgets(loadLocal(LOCAL_BUDGET_KEY, () => createSeedBudgets('demo-local')));
       setGoals(loadLocal(LOCAL_GOAL_KEY, () => createSeedGoals('demo-local')));
+      setWealth(loadWealth(null));
       setLoading(false);
     };
 
@@ -175,6 +201,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       setSyncError(null);
       setLoading(true);
+      setWealth(loadWealth(uid));
       try {
         // Ensure private user profile doc exists
         const profilePath = `users/${uid}/profile`;
@@ -241,7 +268,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             amount: Number(raw.amount ?? 0),
             category: raw.category,
             paymentMethod: raw.paymentMethod,
-            location: String(raw.location ?? ''),
+            ...decodeLocation(String(raw.location ?? '')),
             district: raw.district,
             date: String(raw.date ?? ''),
             time: String(raw.time ?? '12:00'),
@@ -320,6 +347,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         notes: clampString(input.notes, BLUEPRINT_LIMITS.notesMax),
         receiptSource: input.receiptSource ?? 'manual',
         itemsSummary: clampString(input.itemsSummary, BLUEPRINT_LIMITS.itemsSummaryMax),
+        ...pickPoint(input),
       };
 
       if (uid) {
@@ -332,7 +360,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           amount: payload.amount,
           category: payload.category,
           paymentMethod: payload.paymentMethod,
-          location: payload.location,
+          location: encodeLocation(payload.location, payload.lat, payload.lng),
           district: payload.district,
           date: payload.date,
           time: payload.time,
@@ -401,6 +429,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? clampString(input.itemsSummary, BLUEPRINT_LIMITS.itemsSummaryMax)
             : existing.itemsSummary,
       };
+      // Form selalu mengirim lat dan lng; undefined berarti titiknya dihapus pengguna
+      if ('lat' in input) {
+        delete updated.lat;
+        delete updated.lng;
+        Object.assign(updated, pickPoint(input));
+      }
 
       if (uid) {
         const txPath = `users/${uid}/transactions/${id}`;
@@ -411,7 +445,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           amount: updated.amount,
           category: updated.category,
           paymentMethod: updated.paymentMethod,
-          location: updated.location,
+          location: encodeLocation(updated.location, updated.lat, updated.lng),
           district: updated.district,
           date: updated.date,
           time: updated.time,
@@ -659,6 +693,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setBudgets((prev) => [...seedB, ...prev.filter((p) => !seedB.some((s) => s.id === p.id))]);
   }, [uid]);
 
+  const saveWealth = useCallback(
+    (next: WealthData) => {
+      setWealth(next);
+      try {
+        window.localStorage.setItem(wealthKey(uid), JSON.stringify(next));
+      } catch {
+        // penyimpanan penuh: perubahan tetap terlihat sampai halaman ditutup
+      }
+    },
+    [uid]
+  );
+
   const resetLocalDemo = useCallback(() => {
     if (uid) return;
     const tx = sortTx(createSeedTransactions('demo-local'));
@@ -668,7 +714,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setBudgets(b);
     setGoals(g);
     persistLocal(tx, b, g);
-  }, [uid, persistLocal]);
+    saveWealth(createSeedWealth());
+  }, [uid, persistLocal, saveWealth]);
 
   const clearSyncError = useCallback(() => setSyncError(null), []);
 
@@ -680,6 +727,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       transactions,
       budgets,
       goals,
+      wealth,
+      saveWealth,
       addTransaction,
       updateTransaction,
       deleteTransaction,
@@ -699,6 +748,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       transactions,
       budgets,
       goals,
+      wealth,
+      saveWealth,
       addTransaction,
       updateTransaction,
       deleteTransaction,

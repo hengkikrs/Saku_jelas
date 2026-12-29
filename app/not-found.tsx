@@ -6,7 +6,7 @@ export default function NotFound() {
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-canvas text-ink">
       <div className="max-w-md w-full bg-surface border-2 border-edge shadow-card rounded-2xl p-8 text-center space-y-4">
-        <Mascot pose="search" className="mx-auto h-28" />
+        <Mascot pose="jelajah" className="mx-auto h-44" />
         <h1 className="text-xl font-bold">
           Halaman tidak ditemukan
         </h1>

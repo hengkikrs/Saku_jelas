@@ -1,0 +1,254 @@
+import { formatMonthLabel, getMonthKey, getTodayDateStr } from './finance-utils';
+import type { Category, TransactionItem, WealthData, WealthItem } from './types';
+
+/* ---------- Kalender pemasukan dan pengeluaran ---------- */
+
+export interface CalendarDay {
+  date: string;
+  day: number;
+  income: number;
+  expense: number;
+  count: number;
+}
+
+export interface MonthCalendar {
+  /** Kotak kosong sebelum tanggal 1, minggu dimulai hari Senin */
+  leading: number;
+  days: CalendarDay[];
+  income: number;
+  expense: number;
+  maxExpense: number;
+}
+
+export function shiftMonth(monthKey: string, offset: number): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const index = y * 12 + (m - 1) + offset;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+export function computeMonthCalendar(transactions: TransactionItem[], monthKey: string): MonthCalendar {
+  const [y, m] = monthKey.split('-').map(Number);
+  const total = new Date(y, m, 0).getDate();
+  const days: CalendarDay[] = Array.from({ length: total }, (_, i) => ({
+    date: `${monthKey}-${String(i + 1).padStart(2, '0')}`,
+    day: i + 1,
+    income: 0,
+    expense: 0,
+    count: 0,
+  }));
+  for (const t of transactions) {
+    if (getMonthKey(t.date) !== monthKey) continue;
+    const day = days[Number(t.date.slice(8, 10)) - 1];
+    if (!day) continue;
+    day[t.type] += t.amount;
+    day.count += 1;
+  }
+  return {
+    leading: (new Date(y, m - 1, 1).getDay() + 6) % 7,
+    days,
+    income: days.reduce((sum, d) => sum + d.income, 0),
+    expense: days.reduce((sum, d) => sum + d.expense, 0),
+    maxExpense: Math.max(0, ...days.map((d) => d.expense)),
+  };
+}
+
+/* ---------- Diagram Sankey ---------- */
+
+export type FlowKind = 'income' | 'hub' | 'expense' | 'saved' | 'reserve';
+
+export interface FlowNode {
+  id: string;
+  label: string;
+  kind: FlowKind;
+  category?: Category;
+  value: number;
+  x: number;
+  y: number;
+  height: number;
+}
+
+export interface FlowLink {
+  id: string;
+  /** id simpul di sisi luar (sumber atau tujuan), dipakai untuk warna dan sorotan */
+  nodeId: string;
+  value: number;
+  path: string;
+  thickness: number;
+}
+
+export interface MoneyFlow {
+  nodes: FlowNode[];
+  links: FlowLink[];
+  height: number;
+  total: number;
+}
+
+const NODE_WIDTH = 14;
+/** Tinggi minimum tiap baris agar dua baris teks selalu muat */
+const MIN_ROW = 42;
+
+function sumByCategory(transactions: TransactionItem[]) {
+  const map = new Map<Category, number>();
+  for (const t of transactions) map.set(t.category, (map.get(t.category) ?? 0) + t.amount);
+  return [...map.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+/**
+ * Sumber uang -> uang tersedia -> kategori pengeluaran dan sisa. Bila pengeluaran
+ * melebihi pemasukan, kekurangannya muncul sebagai sumber "Dari saldo sebelumnya",
+ * jadi jumlah kiri dan kanan selalu sama.
+ */
+export function computeMoneyFlow(transactions: TransactionItem[], width: number, maxTargets = 8): MoneyFlow {
+  const incomes = sumByCategory(transactions.filter((t) => t.type === 'income'));
+  const expenses = sumByCategory(transactions.filter((t) => t.type === 'expense'));
+  const income = incomes.reduce((sum, [, v]) => sum + v, 0);
+  const expense = expenses.reduce((sum, [, v]) => sum + v, 0);
+  const total = Math.max(income, expense);
+  if (total <= 0) return { nodes: [], links: [], height: 0, total: 0 };
+
+  type Raw = Pick<FlowNode, 'id' | 'label' | 'kind' | 'category' | 'value'>;
+  const left: Raw[] = incomes.map(([category, value]) => ({
+    id: `in-${category}`,
+    label: category,
+    kind: 'income',
+    category,
+    value,
+  }));
+  if (expense > income) {
+    left.push({ id: 'reserve', label: 'Dari saldo sebelumnya', kind: 'reserve', value: expense - income });
+  }
+
+  let shown = expenses;
+  if (expenses.length > maxTargets) {
+    const top = expenses.filter(([c]) => c !== 'Lainnya').slice(0, maxTargets - 1);
+    const rest = expense - top.reduce((sum, [, v]) => sum + v, 0);
+    shown = [...top, ['Lainnya', rest]];
+  }
+  const right: Raw[] = shown.map(([category, value]) => ({
+    id: `out-${category}`,
+    label: category,
+    kind: 'expense',
+    category,
+    value,
+  }));
+  if (income > expense) {
+    right.unshift({ id: 'saved', label: 'Tersisa', kind: 'saved', value: income - expense });
+  }
+
+  const rows = Math.max(left.length, right.length);
+  const barHeight = Math.max(200, rows * 34);
+  const scale = barHeight / total;
+  const columnHeight = (nodes: Raw[]) =>
+    nodes.reduce((sum, n) => sum + Math.max(n.value * scale, MIN_ROW), 0) + (nodes.length - 1) * 6;
+  const height = Math.ceil(Math.max(columnHeight(left), columnHeight(right), barHeight));
+
+  const place = (nodes: Raw[], x: number): FlowNode[] => {
+    let y = (height - columnHeight(nodes)) / 2;
+    return nodes.map((n) => {
+      const h = Math.max(2, n.value * scale);
+      const slot = Math.max(n.value * scale, MIN_ROW);
+      const node = { ...n, x, y: y + (slot - h) / 2, height: h };
+      y += slot + 6;
+      return node;
+    });
+  };
+
+  const hubX = Math.round((width - NODE_WIDTH) * 0.42);
+  const hub: FlowNode = {
+    id: 'hub',
+    label: 'Uang tersedia',
+    kind: 'hub',
+    value: total,
+    x: hubX,
+    y: (height - barHeight) / 2,
+    height: barHeight,
+  };
+  const leftNodes = place(left, 0);
+  const rightNodes = place(right, width - NODE_WIDTH);
+
+  const ribbon = (x0: number, y0: number, x1: number, y1: number, h: number) => {
+    const mid = (x0 + x1) / 2;
+    return `M${x0} ${y0}C${mid} ${y0} ${mid} ${y1} ${x1} ${y1}V${y1 + h}C${mid} ${y1 + h} ${mid} ${y0 + h} ${x0} ${y0 + h}Z`;
+  };
+  const links: FlowLink[] = [];
+  let offset = hub.y;
+  for (const n of leftNodes) {
+    const h = n.value * scale;
+    links.push({ id: `${n.id}>hub`, nodeId: n.id, value: n.value, thickness: h, path: ribbon(NODE_WIDTH, n.y, hubX, offset, h) });
+    offset += h;
+  }
+  offset = hub.y;
+  for (const n of rightNodes) {
+    const h = n.value * scale;
+    links.push({ id: `hub>${n.id}`, nodeId: n.id, value: n.value, thickness: h, path: ribbon(hubX + NODE_WIDTH, offset, n.x, n.y, h) });
+    offset += h;
+  }
+  return { nodes: [...leftNodes, hub, ...rightNodes], links, height, total };
+}
+
+export const FLOW_NODE_WIDTH = NODE_WIDTH;
+
+/* ---------- Kekayaan bersih ---------- */
+
+export function netOf(transactions: TransactionItem[], untilDate?: string): number {
+  return transactions.reduce(
+    (sum, t) =>
+      untilDate && t.date > untilDate ? sum : sum + (t.type === 'income' ? t.amount : -t.amount),
+    0
+  );
+}
+
+/** Nilai yang berlaku pada tanggal itu; sebelum catatan pertama dipakai nilai pertama. */
+export function wealthValueAt(item: WealthItem, date: string): number {
+  let value = item.values[0]?.value ?? 0;
+  for (const v of item.values) if (v.date <= date) value = v.value;
+  return value;
+}
+
+export interface NetWorthPoint {
+  month: string;
+  label: string;
+  cash: number;
+  assets: number;
+  debts: number;
+  net: number;
+}
+
+export function computeNetWorthAt(
+  transactions: TransactionItem[],
+  wealth: WealthData,
+  date: string
+): Omit<NetWorthPoint, 'month' | 'label'> {
+  const sum = (kind: WealthItem['kind']) =>
+    wealth.items.filter((i) => i.kind === kind).reduce((s, i) => s + wealthValueAt(i, date), 0);
+  const cash = wealth.openingBalance + netOf(transactions, date);
+  const assets = sum('asset');
+  const debts = sum('debt');
+  return { cash, assets, debts, net: cash + assets - debts };
+}
+
+/** Posisi tiap akhir bulan; bulan berjalan memakai hari ini. */
+export function computeNetWorthSeries(
+  transactions: TransactionItem[],
+  wealth: WealthData,
+  months = 6,
+  today = getTodayDateStr()
+): NetWorthPoint[] {
+  const current = getMonthKey(today);
+  return Array.from({ length: months }, (_, i) => {
+    const month = shiftMonth(current, i - months + 1);
+    return {
+      month,
+      label: formatMonthLabel(month),
+      ...computeNetWorthAt(transactions, wealth, month === current ? today : `${month}-31`),
+    };
+  });
+}
+
+/** Mencatat nilai baru; dua perubahan di hari yang sama saling menggantikan. */
+export function withNewValue(item: WealthItem, value: number, date: string): WealthItem {
+  const values = [...item.values.filter((v) => v.date !== date), { date, value }].sort((a, b) =>
+    a.date.localeCompare(b.date)
+  );
+  return { ...item, values };
+}
