@@ -4,9 +4,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Plus, Volume2, VolumeX } from 'lucide-react';
 import { isMuted, playCheer, primeCheer, setMuted } from '@/lib/cheer';
+import { useCapy } from '@/lib/capy';
 import { formatRupiah } from '@/lib/finance-utils';
 import type { TransactionItem } from '@/lib/types';
-import { IconButton, btnPrimary, btnSecondary, categoryStyle } from './ui';
+import { Ikon, categoryStyle } from './Ikon';
+import { IconButton, btnPrimary, btnSecondary } from './ui';
 
 export type SavedTransaction = Pick<TransactionItem, 'merchant' | 'amount' | 'type' | 'category' | 'location'>;
 
@@ -31,6 +33,7 @@ function SuccessInner({ saved, onClose, onAddMore }: SuccessDialogProps & { save
   const [muted, setMutedState] = useState(isMuted);
   const [stay, setStay] = useState(false);
   const okRef = useRef<HTMLButtonElement>(null);
+  const capy = useCapy() ?? 'l';
 
   useEffect(() => {
     okRef.current?.focus({ preventScroll: true });
@@ -97,8 +100,8 @@ function SuccessInner({ saved, onClose, onAddMore }: SuccessDialogProps & { save
             ))}
           </div>
           <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcSet="/stiker/gajian.webp" />
-            <img src="/stiker/gajian-lompat.webp" alt="Kapibara melompat gembira di antara koin" className="relative mx-auto h-56 w-auto" />
+            <source media="(prefers-reduced-motion: reduce)" srcSet={`/stiker/${capy}/gajian.webp`} />
+            <img src={`/stiker/${capy}/gajian-lompat.webp`} alt="Kapibara melompat gembira di antara koin" className="relative mx-auto h-56 w-auto" />
           </picture>
           <IconButton
             aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'}
@@ -115,15 +118,17 @@ function SuccessInner({ saved, onClose, onAddMore }: SuccessDialogProps & { save
           </h2>
           <div id="berhasil-isi">
             <p className="mt-1.5 font-display text-lg text-ink">Data kamu sudah berhasil dicatat</p>
-            <p className="mt-3 rounded-xl bg-sunken px-3 py-2 text-sm text-ink-2">
-              <span aria-hidden="true">{categoryStyle(saved.category).emoji} </span>
+            <div className="mt-3 flex items-center gap-2.5 rounded-xl bg-sunken px-3 py-2 text-left text-sm text-ink-2">
+              <Ikon name={categoryStyle(saved.category).icon} className="h-11 w-11" />
+              <p className="min-w-0 flex-1">
               <strong className="text-ink">{saved.merchant}</strong>{' '}
               <span className={`font-extrabold whitespace-nowrap ${saved.type === 'income' ? 'text-in' : 'text-out'}`}>
                 {saved.type === 'income' ? '+ ' : '- '}
                 {formatRupiah(saved.amount)}
               </span>
-              {saved.location && <span className="mt-0.5 block truncate text-xs text-ink-3">📍 {saved.location}</span>}
-            </p>
+              {saved.location && <span className="mt-0.5 block truncate text-xs text-ink-3">{saved.location}</span>}
+              </p>
+            </div>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3">
             <button type="button" onClick={onAddMore} className={`${btnSecondary} px-2`}>

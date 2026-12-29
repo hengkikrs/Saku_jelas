@@ -17,6 +17,7 @@ export interface MonthCalendar {
   days: CalendarDay[];
   income: number;
   expense: number;
+  maxIncome: number;
   maxExpense: number;
 }
 
@@ -48,8 +49,84 @@ export function computeMonthCalendar(transactions: TransactionItem[], monthKey: 
     days,
     income: days.reduce((sum, d) => sum + d.income, 0),
     expense: days.reduce((sum, d) => sum + d.expense, 0),
+    maxIncome: Math.max(0, ...days.map((d) => d.income)),
     maxExpense: Math.max(0, ...days.map((d) => d.expense)),
   };
+}
+
+export type HeatLevel = 0 | 1 | 2 | 3 | 4;
+
+export interface FlowDay extends CalendarDay {
+  incomeLevel: HeatLevel;
+  expenseLevel: HeatLevel;
+}
+
+export interface FlowWeek {
+  /** Tanggal Senin minggu itu */
+  start: string;
+  /** Nama bulan, hanya di minggu pertama bulan itu */
+  month: string;
+  /** Senin sampai Minggu; null untuk hari yang belum terjadi */
+  days: (FlowDay | null)[];
+}
+
+/** Empat tingkat menurut kuartil, supaya satu nominal besar tidak memucatkan hari lain. */
+function levelScale(amounts: number[]): (amount: number) => HeatLevel {
+  const sorted = amounts.filter((a) => a > 0).sort((a, b) => a - b);
+  const max = sorted[sorted.length - 1] ?? 0;
+  const at = (q: number) => sorted[Math.floor((sorted.length - 1) * q)] ?? 0;
+  return (amount) => {
+    if (amount <= 0) return 0;
+    if (sorted.length < 4) {
+      const ratio = amount / max;
+      return ratio >= 0.85 ? 4 : ratio >= 0.6 ? 3 : ratio >= 0.35 ? 2 : 1;
+    }
+    return amount > at(0.75) ? 4 : amount > at(0.5) ? 3 : amount > at(0.25) ? 2 : 1;
+  };
+}
+
+/** Kalender mingguan: tiap kolom satu minggu dari Senin, kolom terakhir minggu ini. */
+export function computeFlowWeeks(transactions: TransactionItem[], weeks = 12, today = getTodayDateStr()): FlowWeek[] {
+  const byDate = new Map<string, { income: number; expense: number; count: number }>();
+  for (const t of transactions) {
+    const day = byDate.get(t.date) ?? { income: 0, expense: 0, count: 0 };
+    day[t.type] += t.amount;
+    day.count += 1;
+    byDate.set(t.date, day);
+  }
+  const [y, m, d] = today.split('-').map(Number);
+  const sinceMonday = (new Date(y, m - 1, d).getDay() + 6) % 7;
+  const dateAt = (offset: number) => getTodayDateStr(new Date(y, m - 1, d - sinceMonday + offset));
+
+  const days = Array.from({ length: weeks * 7 }, (_, i) => {
+    const date = dateAt(i - (weeks - 1) * 7);
+    return {
+      date,
+      day: Number(date.slice(8)),
+      ...(byDate.get(date) ?? { income: 0, expense: 0, count: 0 }),
+    };
+  });
+  const past = days.filter((day) => day.date <= today);
+  const incomeLevel = levelScale(past.map((day) => day.income));
+  const expenseLevel = levelScale(past.map((day) => day.expense));
+
+  let lastMonth = '';
+  return Array.from({ length: weeks }, (_, w) => {
+    const week = days.slice(w * 7, w * 7 + 7);
+    // Minggu yang membelah dua bulan ikut bulan yang harinya lebih banyak, yaitu bulan hari Kamisnya
+    const month = getMonthKey(week[3].date <= today ? week[3].date : today);
+    const starts = month !== lastMonth;
+    lastMonth = month;
+    return {
+      start: week[0].date,
+      month: starts ? formatMonthLabel(month) : '',
+      days: week.map((day) =>
+        day.date <= today
+          ? { ...day, incomeLevel: incomeLevel(day.income), expenseLevel: expenseLevel(day.expense) }
+          : null
+      ),
+    };
+  });
 }
 
 /* ---------- Diagram Sankey ---------- */

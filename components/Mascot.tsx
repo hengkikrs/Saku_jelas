@@ -1,35 +1,38 @@
+'use client';
+
 import React from 'react';
+import { useCapy, type Capy } from '@/lib/capy';
 import type { GoalColor } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /**
- * Kapibara CuanChill: stiker bergaris tinta cokelat dengan bingkai krem (public/stiker).
- * Ukuran asli dicantumkan supaya halaman tidak bergeser saat gambar selesai dimuat.
+ * Kapibara CuanChill: stiker bergaris tinta cokelat dengan bingkai krem, versi laki-laki
+ * bertopi (public/stiker/l) dan perempuan berpita (public/stiker/p). Lebar asli pada tinggi
+ * 600 dicantumkan supaya halaman tidak bergeser saat gambar selesai dimuat.
  */
 const POSES = {
-  santai: [415, 600],
-  jelajah: [427, 600],
-  struk: [407, 600],
-  mikir: [406, 600],
-  nabung: [484, 600],
-  raja: [443, 600],
-  investasi: [558, 600],
-  bokek: [388, 600],
-  target: [565, 600],
-  kopi: [388, 600],
+  santai: { l: 415, p: 442 },
+  jelajah: { l: 427, p: 427 },
+  struk: { l: 407, p: 435 },
+  mikir: { l: 374, p: 400 },
+  nabung: { l: 445, p: 478 },
+  raja: { l: 443, p: 443 },
+  investasi: { l: 529, p: 552 },
+  bokek: { l: 375, p: 402 },
 } as const;
 
 export type MascotPose = keyof typeof POSES;
 
-/** Beri tinggi lewat className; lebarnya mengikuti. */
-export function Mascot({ pose, className }: { pose: MascotPose; className?: string }) {
-  const [width, height] = POSES[pose];
+/** Beri tinggi lewat className; lebarnya mengikuti. `capy` dipakai saat memilih kapibara. */
+export function Mascot({ pose, capy, className }: { pose: MascotPose; capy?: Capy; className?: string }) {
+  const chosen = useCapy();
+  const who = capy ?? chosen;
   return (
     // eslint-disable-next-line @next/next/no-img-element -- WebP kecil yang sudah dioptimalkan
     <img
-      src={`/stiker/${pose}.webp`}
-      width={width}
-      height={height}
+      src={who && `/stiker/${who}/${pose}.webp`}
+      width={POSES[pose][who ?? 'l']}
+      height={600}
       alt=""
       draggable={false}
       className={cn('mascot w-auto max-w-none', className)}
@@ -53,8 +56,9 @@ export function PiggyBank({ color, className }: { color: GoalColor; className?: 
   );
 }
 
-/** Kapibara bertopi dengan boba, untuk logo. */
+/** Kapibara dengan boba, untuk logo. */
 export function LogoMark({ className }: { className?: string }) {
+  const capy = useCapy();
   return (
     <span
       aria-hidden="true"
@@ -64,7 +68,7 @@ export function LogoMark({ className }: { className?: string }) {
       )}
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- WebP kecil yang sudah dioptimalkan */}
-      <img src="/stiker/logo.webp" width={222} height={280} alt="" draggable={false} className="h-[94%] w-auto max-w-none" />
+      <img src={capy && `/stiker/${capy}/logo.webp`} width={capy === 'p' ? 246 : 222} height={280} alt="" draggable={false} className="h-[94%] w-auto max-w-none" />
     </span>
   );
 }

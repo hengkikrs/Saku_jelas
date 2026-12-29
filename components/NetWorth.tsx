@@ -6,8 +6,9 @@ import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Too
 import { formatDateId, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
 import { computeNetWorthSeries, netOf, wealthValueAt, withNewValue } from '@/lib/insights';
 import { BLUEPRINT_LIMITS, type TransactionItem, type WealthData, type WealthItem } from '@/lib/types';
+import { TitleIkon } from './Ikon';
 import { Mascot } from './Mascot';
-import { Card, Emoji, FitText, IconButton, Pill, SectionHeading, Segmented, btnPrimary, btnQuiet, btnSecondary, fieldClass, labelClass } from './ui';
+import { Card, FitText, IconButton, Pill, SectionHeading, Segmented, btnPrimary, btnQuiet, btnSecondary, fieldClass, labelClass } from './ui';
 
 interface NetWorthProps {
   transactions: TransactionItem[];
@@ -131,7 +132,7 @@ export function NetWorth({ transactions, wealth, onChange }: NetWorthProps) {
       <Card className="flex flex-col lg:col-span-7">
         <div className="flex items-center gap-4">
           <div className="min-w-0 flex-1">
-            <h2 className="text-xl font-semibold text-ink">Kekayaan bersih<Emoji>💎</Emoji></h2>
+            <h2 className="text-xl font-semibold text-ink">Kekayaan bersih<TitleIkon name="permata" /></h2>
             <FitText max={42} className="mt-1 font-display leading-tight font-semibold text-ink">
               {formatRupiah(now.net)}
             </FitText>

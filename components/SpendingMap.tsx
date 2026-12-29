@@ -6,9 +6,10 @@ import { Crosshair, Loader2, Maximize2 } from 'lucide-react';
 import { formatRupiah } from '@/lib/finance-utils';
 import { nearbyPlaces, type GeoPoint, type MapPlace, type MapZone } from '@/lib/geo';
 import { locateDevice } from '@/lib/geolocate';
-import { buildMapStyle } from '@/lib/map-style';
+import { useCapy } from '@/lib/capy';
+import { HEAT_LAYERS, buildMapStyle } from '@/lib/map-style';
 import { createMap } from './map-base';
-import { categoryStyle } from './ui';
+import { categoryStyle, ikonSrc, type IkonName } from './Ikon';
 import { useIsDark } from './use-dark';
 
 export type SpendingMapMode = 'heat' | 'marker';
@@ -22,6 +23,8 @@ interface SpendingMapProps {
   places: MapPlace[];
   zones: MapZone[];
   mode: SpendingMapMode;
+  /** Zona yang pertama kali dituju saat datanya berganti */
+  focus?: MapZone;
   selectedKey: string | null;
   onSelect: (selection: { key: string; label: string; txIds: string[] }) => void;
 }
@@ -40,7 +43,7 @@ function fit(map: MapLibre, places: MapPlace[], animate = true) {
   });
 }
 
-export default function SpendingMap({ ref, places, zones, mode, selectedKey, onSelect }: SpendingMapProps) {
+export default function SpendingMap({ ref, places, zones, mode, focus, selectedKey, onSelect }: SpendingMapProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibre | null>(null);
   const meRef = useRef<Marker | null>(null);
@@ -48,24 +51,27 @@ export default function SpendingMap({ ref, places, zones, mode, selectedKey, onS
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const dark = useIsDark();
+  const capy = useCapy() ?? 'l';
 
   const spending = useMemo<GeoJSON.FeatureCollection>(() => {
-    const max = places[0]?.amount ?? 1;
+    // Gaji jauh lebih besar daripada belanja, jadi tiap jenis punya skala sendiri
+    const max = { income: 1, expense: 1 };
+    for (const p of places) max[p.type] = Math.max(max[p.type], p.amount);
     return {
       type: 'FeatureCollection',
       features: places.map((p) => ({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
         // Akar kuadrat supaya sewa bulanan tidak menenggelamkan jajan harian
-        properties: { weight: 0.25 + 0.75 * Math.sqrt(p.amount / max) },
+        properties: { type: p.type, weight: 0.25 + 0.75 * Math.sqrt(p.amount / max[p.type]) },
       })),
     };
   }, [places]);
 
   // Nilai terbaru untuk efek yang hanya berjalan sekali
-  const latest = useRef({ dark, spending, places, zones });
+  const latest = useRef({ dark, spending, places, focus });
   useEffect(() => {
-    latest.current = { dark, spending, places, zones };
+    latest.current = { dark, spending, places, focus };
   });
 
   useEffect(() => {
@@ -112,37 +118,50 @@ export default function SpendingMap({ ref, places, zones, mode, selectedKey, onS
     styledDark.current = dark;
   }, [dark]);
 
-  // Data baru: perbarui lapisan panas dan arahkan ke kota dengan pengeluaran terbesar
+  // Data baru: perbarui lapisan panas dan arahkan ke zona terbesar
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const apply = () => (map.getSource('spending') as GeoJSONSource | undefined)?.setData(spending);
     if (map.isStyleLoaded()) apply();
     else void map.once('load', apply);
-    fit(map, nearbyPlaces(latest.current.places, latest.current.zones[0], 9), false);
+    fit(map, nearbyPlaces(latest.current.places, latest.current.focus, 9), false);
   }, [spending]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const apply = () => map.setLayoutProperty('heat', 'visibility', mode === 'heat' ? 'visible' : 'none');
-    if (map.getLayer('heat')) apply();
+    const apply = () => {
+      for (const id of HEAT_LAYERS) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', mode === 'heat' ? 'visible' : 'none');
+      }
+    };
+    apply();
     map.on('styledata', apply);
     return () => {
       map.off('styledata', apply);
     };
   }, [mode]);
 
-  // Penanda: api per zona saat mode panas, kapibara dan kategori saat mode toko
+  // Penanda: zona keluar berupa api dan zona masuk berupa koin; di mode toko, ikon kategorinya
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const make = (key: string, point: GeoPoint, label: string, detail: string, icon: Node, txIds: string[]) => {
+    const make = (
+      key: string,
+      item: MapPlace | MapZone,
+      label: string,
+      icon: HTMLImageElement,
+      note = ''
+    ) => {
+      const income = item.type === 'income';
+      const detail = `${income ? '+' : '-'} ${formatRupiah(item.amount, true)}, ${item.count}x${note}`;
       const el = document.createElement('button');
       el.type = 'button';
       el.className = 'map-pin';
       el.dataset.selected = String(selectedKey === key);
-      el.setAttribute('aria-label', `${label}, ${detail}`);
+      el.dataset.type = item.type;
+      el.setAttribute('aria-label', `${label}, ${income ? 'pemasukan' : 'pengeluaran'} ${formatRupiah(item.amount)}, ${item.count} transaksi`);
       const text = document.createElement('span');
       text.className = 'map-pin-text';
       const name = document.createElement('b');
@@ -153,33 +172,36 @@ export default function SpendingMap({ ref, places, zones, mode, selectedKey, onS
       el.append(icon, text);
       el.addEventListener('click', (e) => {
         e.stopPropagation();
-        onSelect({ key, label, txIds });
+        onSelect({ key, label, txIds: item.txIds });
       });
       return new Marker({ element: el, anchor: 'top', offset: [0, -20] })
-        .setLngLat([point.lng, point.lat])
+        .setLngLat([item.lng, item.lat])
         .addTo(map);
     };
-    const emoji = (value: string, className: string) => {
-      const span = document.createElement('span');
-      span.className = className;
-      span.textContent = value;
-      return span;
-    };
-    const capybara = () => {
+    const picture = (src: string, className: string) => {
       const img = document.createElement('img');
-      img.src = '/stiker/kepala.webp';
+      img.src = src;
       img.alt = '';
-      img.className = 'map-pin-capy';
+      img.className = className;
       return img;
     };
+    const icon = (name: IkonName, className: string) => picture(ikonSrc(name, capy), className);
 
     const markers =
       mode === 'heat'
         ? zones.map((z) =>
-            make(`zone:${z.name}`, z, z.name, `${formatRupiah(z.amount, true)}, ${z.count}x`, emoji('🔥', 'map-pin-fire'), z.txIds)
+            make(`zone:${z.type}:${z.name}`, z, z.name, icon(z.type === 'income' ? 'cuan' : 'api', 'map-pin-zone'))
           )
         : places.map((p, i) =>
-            make(`place:${p.key}`, p, p.merchant, `${formatRupiah(p.amount, true)}, ${p.count}x${p.approx ? ', perkiraan' : ''}`, i === 0 ? capybara() : emoji(categoryStyle(p.category).emoji, 'map-pin-badge'), p.txIds)
+            make(
+              `place:${p.key}`,
+              p,
+              p.merchant,
+              i === 0
+                ? picture(`/stiker/${capy}/kepala.webp`, 'map-pin-capy')
+                : icon(categoryStyle(p.category).icon, 'map-pin-badge'),
+              p.approx ? ', perkiraan' : ''
+            )
           );
 
     // Penanda sudah urut dari yang terbesar: teks yang menabrak penanda lebih besar disembunyikan
@@ -193,7 +215,7 @@ export default function SpendingMap({ ref, places, zones, mode, selectedKey, onS
         const chosen = el.dataset.selected === 'true';
         if (!chosen && hits(el.getBoundingClientRect())) {
           el.dataset.view = 'icon';
-          // Api kecil yang menumpuk di api besar baru muncul saat peta diperbesar
+          // Zona kecil yang menumpuk di zona besar baru muncul saat peta diperbesar
           if (mode === 'heat' && hits(el.getBoundingClientRect())) el.dataset.view = 'none';
         }
         if (el.dataset.view !== 'none') taken.push(el.getBoundingClientRect());
@@ -209,7 +231,7 @@ export default function SpendingMap({ ref, places, zones, mode, selectedKey, onS
       map.off('moveend', declutter);
       for (const m of markers) m.remove();
     };
-  }, [mode, places, zones, selectedKey, onSelect]);
+  }, [mode, places, zones, selectedKey, onSelect, capy]);
 
   const flyTo = (point: GeoPoint, zoom = 15.2) => {
     const map = mapRef.current;
@@ -250,7 +272,7 @@ export default function SpendingMap({ ref, places, zones, mode, selectedKey, onS
 
   return (
     <div className="relative h-full">
-      <div ref={boxRef} className="isolate h-full w-full" role="region" aria-label="Peta pengeluaran, data OpenStreetMap" />
+      <div ref={boxRef} className="isolate h-full w-full" role="region" aria-label="Peta pemasukan dan pengeluaran, data OpenStreetMap" />
       <div className="absolute top-3 left-3 z-10 flex flex-wrap gap-2 pr-16">
         <button type="button" onClick={() => void showMe()} disabled={locating} className={floatButton}>
           {locating ? (

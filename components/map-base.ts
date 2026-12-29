@@ -37,9 +37,13 @@ export function createMap(
   // Sumber datanya (OpenStreetMap, OpenMapTiles, OpenFreeMap) ikut dari ubin peta
   map.addControl(new AttributionControl({ compact: true }), 'bottom-left');
   map.addControl(new NavigationControl({ visualizePitch: false, showCompass: false }), 'top-right');
-  map.setMissingStyleImageResolver((id: string) => {
-    const image = map.hasImage(id) ? null : drawMapImage(id);
-    if (image) map.addImage(id, image, { pixelRatio: id === 'trees' ? 2 : 1 });
+  let removed = false;
+  map.once('remove', () => {
+    removed = true;
+  });
+  map.setMissingStyleImageResolver(async (id: string) => {
+    const image = await drawMapImage(id).catch(() => null);
+    if (image && !removed && !map.hasImage(id)) map.addImage(id, image, { pixelRatio: 2 });
   });
   return map;
 }

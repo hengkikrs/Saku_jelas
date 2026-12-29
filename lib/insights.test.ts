@@ -1,7 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeMapPlaces, computeMapZones, decodeLocation, districtFromAddress, encodeLocation, resolvePoint } from './geo';
 import {
+  computeMapPlaces,
+  computeMapZones,
+  decodeLocation,
+  districtFromAddress,
+  districtOfRegion,
+  encodeLocation,
+  labelFromAddress,
+  listRegions,
+  regionFromAddress,
+  regionOf,
+  resolvePoint,
+} from './geo';
+import {
+  computeFlowWeeks,
   computeMoneyFlow,
   computeMonthCalendar,
   computeNetWorthAt,
@@ -60,9 +73,10 @@ test('zona menggabungkan tempat berdekatan dan memisahkan kota lain', () => {
     tx({ merchant: 'D', district: 'Online & Digital', amount: 999 }),
     tx({ merchant: 'Gaji', type: 'income', lat: -6.2, lng: 106.8, amount: 9999 }),
   ]);
-  assert.equal(places.length, 3);
+  assert.equal(places.length, 4);
   assert.equal(unmapped.length, 1);
-  const zones = computeMapZones(places);
+  assert.deepEqual(places.filter((p) => p.type === 'income').map((p) => p.merchant), ['Gaji']);
+  const zones = computeMapZones(places.filter((p) => p.type === 'expense'));
   assert.deepEqual(zones.map((z) => [z.amount, z.count, z.share]), [[600, 3, 60], [400, 1, 40]]);
 });
 
@@ -70,6 +84,53 @@ test('wilayah dari alamat hanya melihat nama kota', () => {
   assert.equal(districtFromAddress({ city: 'Jakarta Selatan' }), 'Jakarta Selatan');
   assert.equal(districtFromAddress({ road: 'Jalan Riau', city: 'Pekanbaru', state: 'Riau' }), 'Lainnya');
   assert.equal(districtFromAddress({ county: 'Kabupaten Bandung Barat' }), 'Bandung');
+});
+
+test('wilayah mengikuti lokasi yang diisi', () => {
+  const jakarta = { road: 'Jalan Setiabudi', village: 'Setiabudi', city_district: 'Jakarta Selatan', city: 'Daerah Khusus Ibukota Jakarta' };
+  assert.equal(regionFromAddress(jakarta), 'Jakarta Selatan');
+  assert.equal(labelFromAddress(jakarta), 'Jalan Setiabudi, Setiabudi, Jakarta Selatan');
+  assert.equal(regionFromAddress({ city: 'Kota Bandung' }), 'Bandung');
+  assert.equal(regionFromAddress({ municipality: 'Depok', county: 'Sleman', state: 'DIY' }), 'Sleman');
+  assert.equal(regionFromAddress({ town: 'Denpasar Barat', city: 'Denpasar' }), 'Denpasar');
+  assert.equal(regionOf(tx({ district: 'Lainnya', region: 'Sleman' })), 'Sleman');
+  assert.equal(regionOf(tx({ district: 'Bekasi & Depok', location: 'Jl. Margonda, Depok' })), 'Depok');
+  assert.equal(regionOf(tx({ district: 'Lainnya', location: 'Jl. Tugu, Kota Malang' })), 'Malang');
+  assert.equal(regionOf(tx({ district: 'Lainnya' })), 'Tanpa wilayah');
+  assert.equal(regionOf(tx({ district: 'Online & Digital', region: 'Bandung' })), 'Online & Digital');
+  assert.equal(districtOfRegion('Bandung'), 'Bandung');
+  assert.equal(districtOfRegion('Sleman'), 'Lainnya');
+  assert.deepEqual(
+    listRegions([tx({}), tx({ region: 'Sleman' }), tx({ district: 'Bandung' }), tx({ district: 'Bandung' })]),
+    ['Bandung', 'Sleman', 'Tanpa wilayah', 'Online & Digital']
+  );
+});
+
+test('wilayah ikut tersimpan di kolom lokasi bersama titik GPS', () => {
+  const raw = encodeLocation('Kopi Klotok', -7.70001, 110.40002, 'Sleman');
+  assert.equal(raw, 'Kopi Klotok [wil:Sleman] [gps:-7.70001,110.40002]');
+  assert.deepEqual(decodeLocation(raw), { location: 'Kopi Klotok', region: 'Sleman', lat: -7.70001, lng: 110.40002 });
+  assert.deepEqual(decodeLocation(encodeLocation('', undefined, undefined, 'Sleman')), { location: '', region: 'Sleman' });
+  assert.ok(encodeLocation('a'.repeat(300), -7.7, 110.4, 'b'.repeat(80)).length <= BLUEPRINT_LIMITS.locationMax);
+});
+
+test('kalender mingguan mulai Senin, menamai bulan, dan memisahkan masuk dari keluar', () => {
+  const weeks = computeFlowWeeks(
+    [
+      tx({ date: '2026-12-29', amount: 50 }),
+      tx({ date: '2026-12-29', amount: 900, type: 'income' }),
+      tx({ date: '2026-12-31', amount: 999 }),
+      tx({ date: '2026-09-01', amount: 999 }),
+    ],
+    12,
+    '2026-12-29' // Selasa
+  );
+  assert.equal(weeks.length, 12);
+  assert.equal(weeks[11].start, '2026-12-28');
+  assert.deepEqual(weeks[11].days.map((d) => d?.day ?? null), [28, 29, null, null, null, null, null]);
+  const today = weeks[11].days[1]!;
+  assert.deepEqual([today.income, today.expense, today.count, today.incomeLevel, today.expenseLevel], [900, 50, 2, 4, 4]);
+  assert.deepEqual(weeks.map((w) => w.month).filter(Boolean), ['Okt 2026', 'Nov 2026', 'Des 2026']);
 });
 
 test('kalender: hari pertama, total bulan, dan bulan lain tidak ikut', () => {
@@ -83,7 +144,7 @@ test('kalender: hari pertama, total bulan, dan bulan lain tidak ikut', () => {
   );
   assert.equal(cal.leading, 1); // 1 Desember 2026 hari Selasa
   assert.equal(cal.days.length, 31);
-  assert.deepEqual([cal.income, cal.expense, cal.maxExpense], [70, 50, 50]);
+  assert.deepEqual([cal.income, cal.expense, cal.maxIncome, cal.maxExpense], [70, 50, 70, 50]);
   assert.equal(shiftMonth('2026-01', -1), '2025-12');
   assert.equal(shiftMonth('2026-12', 1), '2027-01');
 });

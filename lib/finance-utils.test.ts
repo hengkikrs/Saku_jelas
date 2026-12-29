@@ -4,8 +4,10 @@ import {
   formatRupiah,
   formatDateId,
   computeSummary,
-  computeDistrictHeatmap,
-  computeCalendarHeatmap,
+  computeRegionHeatmap,
+  computeCategoryRegionMatrix,
+  computeMerchantStats,
+  filterByPeriod,
   computeTimeHeatmap,
   computeBudgetStatuses,
   normalizeDistrict,
@@ -108,22 +110,36 @@ test('computeSummary calculates income, expense, balance, and top hotspots', () 
   assert.equal(s.topMerchant?.merchant, 'Sate Senopati');
 });
 
-test('computeDistrictHeatmap ranks highest spending district with intensity 1', () => {
-  const h = computeDistrictHeatmap(sampleTransactions);
-  assert.equal(h[0].district, 'Jakarta Selatan');
-  assert.equal(h[0].amount, 400000);
-  assert.equal(h[0].intensity, 1);
-  assert.equal(h[1].district, 'Jakarta Pusat');
-  assert.equal(h[1].intensity, 0.5);
+test('computeRegionHeatmap hanya memuat wilayah yang ada di catatan', () => {
+  const h = computeRegionHeatmap(sampleTransactions);
+  assert.deepEqual(h.map((r) => [r.region, r.amount, r.intensity]), [
+    ['Jakarta Selatan', 400000, 1],
+    ['Jakarta Pusat', 200000, 0.5],
+  ]);
+  assert.deepEqual(computeRegionHeatmap(sampleTransactions, 'income').map((r) => r.region), ['Jakarta Pusat']);
 });
 
-test('computeCalendarHeatmap returns exact window length and marks active days', () => {
-  const cal = computeCalendarHeatmap(sampleTransactions, 10, '2026-12-07');
-  assert.equal(cal.length, 10);
-  const dec5 = cal.find((d) => d.date === '2026-12-05');
-  assert.equal(dec5?.amount, 400000);
-  assert.equal(dec5?.count, 2);
-  assert.ok((dec5?.level ?? 0) >= 3);
+test('matriks memisahkan skala uang masuk dan keluar', () => {
+  const { regions, rows } = computeCategoryRegionMatrix(sampleTransactions);
+  assert.deepEqual([...regions].sort(), ['Jakarta Pusat', 'Jakarta Selatan']);
+  assert.deepEqual(rows.map((r) => [r.type, r.category, r.total]), [
+    ['income', 'Gaji & Usaha', 10000000],
+    ['expense', 'Makanan & Minuman', 400000],
+    ['expense', 'Belanja Harian', 200000],
+  ]);
+  assert.equal(Math.max(...rows[1].cells.map((c) => c.intensity)), 1);
+  assert.deepEqual(computeMerchantStats(sampleTransactions, 'income').map((m) => m.merchant), ['Kantor']);
+});
+
+test('filter 1 hari hanya hari ini, 7 hari termasuk hari ini, periode lama tetap', () => {
+  const at = (date: string) => ({ ...sampleTransactions[1], id: date, date });
+  const list = ['2026-12-08', '2026-12-07', '2026-12-06', '2026-12-01', '2026-11-30', '2026-11-07', '2026-11-06', '2026-09-08'].map(at);
+  const dates = (period: Parameters<typeof filterByPeriod>[1]) => filterByPeriod(list, period, '2026-12-07').map((t) => t.date);
+  assert.deepEqual(dates('1d'), ['2026-12-07']);
+  assert.deepEqual(dates('7d'), ['2026-12-07', '2026-12-06', '2026-12-01']);
+  assert.equal(dates('1m').at(-1), '2026-11-07');
+  assert.equal(dates('3m').at(-1), '2026-09-08');
+  assert.equal(dates('all').length, 8);
 });
 
 test('computeTimeHeatmap buckets expenses into correct day/hour blocks', () => {

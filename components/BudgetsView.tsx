@@ -16,11 +16,11 @@ import {
   type GoalItem,
   type TransactionItem,
 } from '@/lib/types';
+import { TitleIkon } from './Ikon';
 import { PiggyBank } from './Mascot';
 import {
   Card,
   CategoryIcon,
-  Emoji,
   IconButton,
   ProgressBar,
   SectionHeading,
@@ -157,7 +157,7 @@ export function BudgetsView({
       {/* Budgets List */}
       <Card className="space-y-5">
         <SectionHeading
-          title={<>Batas per kategori<Emoji>🎯</Emoji></>}
+          title={<>Batas per kategori<TitleIkon name="target" /></>}
           description="Ditandai saat pemakaian mencapai 80% atau melewati batas."
           action={
             <button
@@ -327,7 +327,7 @@ export function BudgetsView({
       {/* Savings Goals / Kantong Tabungan */}
       <Card className="space-y-5">
         <SectionHeading
-          title={<>Kantong tabungan<Emoji>🐷</Emoji></>}
+          title={<>Kantong tabungan<TitleIkon name="celeng" /></>}
           description="Sisihkan uang untuk tiap tujuan."
           action={
             <button

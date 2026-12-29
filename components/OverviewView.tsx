@@ -5,8 +5,8 @@ import { ChevronRight, Plus, ScanLine } from 'lucide-react';
 import {
   computeBudgetStatuses,
   computeCategoryBreakdown,
-  computeDistrictHeatmap,
   computeMonthlyTrend,
+  computeRegionHeatmap,
   computeSummary,
   formatRupiah,
   getCurrentMonthKey,
@@ -14,15 +14,15 @@ import {
 import type { AppTab, BudgetItem, TransactionItem } from '@/lib/types';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
-import { Mascot } from './Mascot';
+import { Ikon, TitleIkon, type IkonName } from './Ikon';
+import { Mascot, type MascotPose } from './Mascot';
+import { TransactionRow } from './TransactionRow';
 import {
   Card,
-  Emoji,
   FitText,
   ProgressBar,
   SectionHeading,
   TONE_TEXT,
-  TransactionRow,
   btnPrimary,
   btnQuiet,
   btnSecondary,
@@ -36,6 +36,7 @@ interface OverviewViewProps {
   budgets: BudgetItem[];
   onNavigate: (tab: AppTab) => void;
   onAddNew: () => void;
+  onOpen: (tx: TransactionItem) => void;
   onEdit: (tx: TransactionItem) => void;
   onDelete: (id: string) => void;
   onImportDemo?: () => void;
@@ -47,14 +48,14 @@ function TintCard({
   label,
   value,
   note,
-  emoji,
+  icon,
   className,
   children,
 }: {
   label: string;
   value: string;
   note: string;
-  emoji: string;
+  icon: IkonName;
   className: string;
   children?: React.ReactNode;
 }) {
@@ -62,9 +63,7 @@ function TintCard({
     <div className={`min-w-0 rounded-2xl border-2 p-4 text-on-tint shadow-card sm:px-5 ${className}`}>
       <div className="flex items-start justify-between gap-2">
         <dt className="font-display text-[17px]">{label}</dt>
-        <span aria-hidden="true" className="text-3xl leading-none">
-          {emoji}
-        </span>
+        <Ikon name={icon} className="-mt-1.5 -mr-1.5 h-13 w-13" />
       </div>
       <dd className="mt-1 font-display leading-tight font-semibold">
         <FitText max={27}>{value}</FitText>
@@ -83,6 +82,7 @@ export function OverviewView({
   budgets,
   onNavigate,
   onAddNew,
+  onOpen,
   onEdit,
   onDelete,
   onImportDemo,
@@ -112,10 +112,7 @@ export function OverviewView({
       },
     ];
   }, [categories]);
-  const districts = useMemo(
-    () => computeDistrictHeatmap(transactions).filter((d) => d.amount > 0).slice(0, 6),
-    [transactions]
-  );
+  const regions = useMemo(() => computeRegionHeatmap(transactions).slice(0, 6), [transactions]);
   const budgetStatuses = useMemo(
     () => computeBudgetStatuses(budgets, allTransactions, getCurrentMonthKey()).slice(0, 4),
     [budgets, allTransactions]
@@ -130,7 +127,7 @@ export function OverviewView({
           <h2 className="text-2xl font-bold text-balance text-ink">Saku Anda masih kosong</h2>
           <p className="mx-auto max-w-lg leading-relaxed text-ink-2">
             Catat transaksi pertama, pindai foto struk belanja, atau muat contoh transaksi untuk
-            melihat cara kerja peta pengeluaran.
+            melihat cara kerja petanya.
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-3">
@@ -152,19 +149,25 @@ export function OverviewView({
     );
   }
 
-  const savingsNote =
-    summary.savingsRate >= 20
+  // Pada rentang sehari atau seminggu, belum ada pemasukan itu wajar, bukan tanda bokek
+  const noIncome = summary.totalIncome === 0;
+  const savingsNote = noIncome
+    ? 'Belum ada uang masuk'
+    : summary.savingsRate >= 20
       ? 'Di atas target 20%'
       : summary.savingsRate >= 0
         ? 'Di bawah target 20%'
         : 'Belum ada sisa';
-  const pose = summary.netBalance < 0 ? 'bokek' : summary.savingsRate >= 20 ? 'santai' : 'mikir';
-  const mood =
-    summary.netBalance < 0
-      ? 'Pengeluaran melebihi pemasukan. Cek kategori terbesarnya.'
-      : summary.savingsRate >= 20
-        ? 'Santai, pengeluaran masih terkendali.'
-        : 'Masih aman, tapi sisanya tipis.';
+  const [pose, mood]: [MascotPose, string] =
+    transactions.length === 0
+      ? ['santai', 'Belum ada catatan pada periode ini.']
+      : noIncome
+        ? ['mikir', 'Belum ada uang masuk pada periode ini.']
+        : summary.netBalance < 0
+          ? ['bokek', 'Pengeluaran melebihi pemasukan. Cek kategori terbesarnya.']
+          : summary.savingsRate >= 20
+            ? ['santai', 'Santai, pengeluaran masih terkendali.']
+            : ['mikir', 'Masih aman, tapi sisanya tipis.'];
 
   return (
     <div className="space-y-6">
@@ -186,28 +189,28 @@ export function OverviewView({
               label="Masuk"
               value={formatRupiah(summary.totalIncome)}
               note={`dari ${summary.transactionCount - summary.expenseCount} transaksi`}
-              emoji="👛"
+              icon="dompet"
               className="border-sage-edge bg-sage"
             />
             <TintCard
               label="Keluar"
               value={formatRupiah(summary.totalExpense)}
               note={`${formatRupiah(summary.avgDailyExpense, true)} per hari aktif`}
-              emoji="🛍️"
+              icon="tas"
               className="border-terra-edge bg-terra"
             />
             <TintCard
               label="Ditabung"
               value={`${summary.savingsRate}%`}
               note={savingsNote}
-              emoji="🐷"
+              icon="celeng"
               className="border-cta-edge bg-cta"
             />
           </dl>
 
           <Card className="flex flex-1 flex-col overflow-hidden p-0 sm:p-0">
             <SectionHeading
-              title={<>Transaksi terbaru<Emoji>📝</Emoji></>}
+              title={<>Transaksi terbaru<TitleIkon name="catat" /></>}
               className="px-4 pt-5 pb-3 sm:px-6"
               action={
                 <button type="button" onClick={() => onNavigate('transactions')} className={linkButton}>
@@ -221,7 +224,7 @@ export function OverviewView({
             ) : (
               <ul className="grid flex-1 auto-rows-fr grid-cols-1 divide-y divide-line border-t border-line">
                 {recentTx.map((tx) => (
-                  <TransactionRow key={tx.id} tx={tx} onEdit={onEdit} onDelete={onDelete} />
+                  <TransactionRow key={tx.id} tx={tx} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} />
                 ))}
               </ul>
             )}
@@ -234,7 +237,7 @@ export function OverviewView({
               title={
                 <>
                   Ke mana uang pergi
-                  <Emoji>🍩</Emoji>
+                  <TitleIkon name="donat" />
                 </>
               }
               className="mb-4"
@@ -250,7 +253,7 @@ export function OverviewView({
 
           <Card>
             <SectionHeading
-              title={<>Anggaran bulan ini<Emoji>🎯</Emoji></>}
+              title={<>Anggaran bulan ini<TitleIkon name="target" /></>}
               className="mb-5"
               action={
                 <button type="button" onClick={() => onNavigate('budgets')} className={linkButton}>
@@ -293,7 +296,7 @@ export function OverviewView({
 
       <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
         <Card className="flex flex-col lg:col-span-7">
-          <SectionHeading title={<>Arus kas bulanan<Emoji>📊</Emoji></>} className="mb-4" />
+          <SectionHeading title={<>Arus kas bulanan<TitleIkon name="grafik" /></>} className="mb-4" />
           <div className="h-[300px] lg:h-auto lg:min-h-[300px] lg:flex-1">
             <CashflowChart data={monthlyTrend} />
           </div>
@@ -301,7 +304,7 @@ export function OverviewView({
 
         <Card className="flex flex-col lg:col-span-5">
           <SectionHeading
-            title={<>Paling banyak keluar di<Emoji>📍</Emoji></>}
+            title={<>Paling banyak keluar di<TitleIkon name="pin" /></>}
             className="mb-4"
             action={
               <button type="button" onClick={() => onNavigate('heatmap')} className={linkButton}>
@@ -310,20 +313,20 @@ export function OverviewView({
               </button>
             }
           />
-          {districts.length === 0 ? (
+          {regions.length === 0 ? (
             <p className="flex flex-1 items-center justify-center py-8 text-center text-sm text-ink-3">
               Isi wilayah saat mencatat pengeluaran untuk melihat area terpadat.
             </p>
           ) : (
             <ol className="grid flex-1 grid-cols-2 gap-2">
-              {districts.map((d, i) => (
+              {regions.map((d, i) => (
                 <li
-                  key={d.district}
+                  key={d.region}
                   className={`flex flex-col justify-between rounded-xl border-2 border-edge/50 p-3.5 ${heatClass(d.intensity)} ${
                     i === 0 ? 'col-span-2' : ''
-                  } ${i === districts.length - 1 && districts.length % 2 === 0 ? 'col-span-2' : ''}`}
+                  } ${i === regions.length - 1 && regions.length % 2 === 0 ? 'col-span-2' : ''}`}
                 >
-                  <span className="truncate text-sm font-medium">{d.district}</span>
+                  <span className="truncate text-sm font-medium">{d.region}</span>
                   <span className="mt-1 flex items-baseline justify-between gap-2">
                     <span className={`font-bold tabular-nums ${i === 0 ? 'text-2xl' : 'text-base'}`}>
                       {formatRupiah(d.amount, true)}

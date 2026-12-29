@@ -4,7 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatRupiah } from '@/lib/finance-utils';
 import { FLOW_NODE_WIDTH, computeMoneyFlow, type FlowNode } from '@/lib/insights';
 import type { TransactionItem } from '@/lib/types';
-import { Card, Emoji, SectionHeading, categoryStyle } from './ui';
+import { useCapy } from '@/lib/capy';
+import { TitleIkon, categoryStyle, ikonSrc, type IkonName } from './Ikon';
+import { Card, SectionHeading } from './ui';
 
 function nodeColor(node: FlowNode): string {
   if (node.kind === 'hub') return 'var(--brand)';
@@ -15,15 +17,18 @@ function nodeColor(node: FlowNode): string {
   return node.category ? categoryStyle(node.category).color : 'var(--edge)';
 }
 
-function nodeEmoji(node: FlowNode): string {
-  if (node.kind === 'saved') return '🐷';
-  if (node.kind === 'reserve') return '👛';
-  return node.category ? categoryStyle(node.category).emoji : '';
+function nodeIcon(node: FlowNode): IkonName | null {
+  if (node.kind === 'saved') return 'celeng';
+  if (node.kind === 'reserve') return 'dompet';
+  return node.category ? categoryStyle(node.category).icon : null;
 }
+
+const ICON = 26;
 
 /** Dari mana uang datang dan ke mana perginya. Tebal pita sebanding dengan nominalnya. */
 export function MoneySankey({ transactions }: { transactions: TransactionItem[] }) {
   const boxRef = useRef<HTMLDivElement>(null);
+  const capy = useCapy() ?? 'l';
   const [width, setWidth] = useState(0);
   const [active, setActive] = useState<string | null>(null);
 
@@ -45,7 +50,7 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
   return (
     <Card>
       <SectionHeading
-        title={<>Aliran uang<Emoji>🌊</Emoji></>}
+        title={<>Aliran uang<TitleIkon name="ombak" /></>}
         description="Tebal pita mengikuti nominalnya. Sentuh satu pita untuk melihat porsinya."
       />
       <div ref={boxRef} className="mt-5">
@@ -80,6 +85,8 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
               const isHub = node.kind === 'hub';
               const cy = node.y + node.height / 2;
               const textX = right ? node.x - 8 : FLOW_NODE_WIDTH + 8;
+              const icon = nodeIcon(node);
+              const labelX = textX + (icon ? (right ? -1 : 1) * (ICON + 5) : 0);
               const label = narrow && node.label.length > 15 ? `${node.label.split(' ')[0]}` : node.label;
               return (
                 <g
@@ -105,9 +112,18 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
                     stroke={active === node.id ? 'var(--ink)' : 'var(--donut-line)'}
                     strokeWidth={active === node.id ? 2.5 : 1.5}
                   />
+                  {icon && (
+                    <image
+                      href={ikonSrc(icon, capy)}
+                      x={right ? textX - ICON : textX}
+                      y={cy - ICON / 2}
+                      width={ICON}
+                      height={ICON}
+                    />
+                  )}
                   {!isHub && (
                     <text
-                      x={textX}
+                      x={labelX}
                       y={cy}
                       textAnchor={right ? 'end' : 'start'}
                       className="fill-ink"
@@ -116,10 +132,10 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
                       strokeLinejoin="round"
                       paintOrder="stroke"
                     >
-                      <tspan x={textX} dy="-0.2em" className="font-display text-[13px] font-medium sm:text-[15px]">
-                        {nodeEmoji(node)} {label}
+                      <tspan x={labelX} dy="-0.2em" className="font-display text-[13px] font-medium sm:text-[15px]">
+                        {label}
                       </tspan>
-                      <tspan x={textX} dy="1.25em" className="text-xs font-bold tabular-nums sm:text-[13px]">
+                      <tspan x={labelX} dy="1.25em" className="text-xs font-bold tabular-nums sm:text-[13px]">
                         {formatRupiah(node.value, narrow)}
                       </tspan>
                     </text>

@@ -62,6 +62,9 @@ export const DISTRICTS = [
 
 export type District = (typeof DISTRICTS)[number];
 
+/** Transaksi tanpa tempat fisik; selalu tersedia sebagai pilihan wilayah */
+export const ONLINE_REGION = 'Online & Digital' satisfies District;
+
 export type ReceiptSource = 'manual' | 'ocr' | 'import';
 
 export type GoalColor = 'teal' | 'sky' | 'amber' | 'rose' | 'slate';
@@ -82,6 +85,8 @@ export interface TransactionItem {
   notes: string;
   receiptSource: ReceiptSource;
   itemsSummary: string;
+  /** Kota atau daerah dari lokasi yang diisi; `district` tetap ada karena dipakai aturan Firestore */
+  region?: string;
   /** Titik GPS saat dicatat, bila diizinkan */
   lat?: number;
   lng?: number;
@@ -154,7 +159,7 @@ export type AppTab =
   | 'budgets'
   | 'reports';
 
-export type PeriodFilter = '1m' | '3m' | 'all';
+export type PeriodFilter = '1d' | '7d' | '1m' | '3m' | 'all';
 
 export const BLUEPRINT_LIMITS = {
   titleMax: 120,

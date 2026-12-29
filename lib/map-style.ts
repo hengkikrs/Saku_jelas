@@ -1,4 +1,4 @@
-import type { ExpressionSpecification, StyleSpecification } from 'maplibre-gl';
+import type { ExpressionSpecification, HeatmapLayerSpecification, StyleSpecification } from 'maplibre-gl';
 
 /**
  * Gaya peta CuanChill di atas data OpenStreetMap (ubin vektor OpenFreeMap):
@@ -63,24 +63,55 @@ const NAME: ExpressionSpecification = ['coalesce', ['get', 'name:id'], ['get', '
 const grow = (...stops: number[]): ExpressionSpecification =>
   ['interpolate', ['exponential', 1.5], ['zoom'], ...stops] as unknown as ExpressionSpecification;
 
-const POI_EMOJI: Record<string, string> = {
-  school: '🏫',
-  college: '🎓',
-  hospital: '🏥',
-  fuel: '⛽',
-  cafe: '☕',
-  restaurant: '🍜',
-  fast_food: '🍔',
-  grocery: '🛒',
-  shop: '🛍️',
-  bank: '🏦',
-  railway: '🚉',
-  park: '🌳',
-  cinema: '🎬',
-  lodging: '🏨',
+/** Gambar di public/ikon/tempat untuk tempat umum dari OpenStreetMap */
+const POI_ICON: Record<string, string> = {
+  school: 'sekolah',
+  college: 'kampus',
+  hospital: 'sakit',
+  fuel: 'bensin',
+  cafe: 'kafe',
+  restaurant: 'mie',
+  fast_food: 'burger',
+  grocery: 'swalayan',
+  shop: 'toko',
+  bank: 'bank',
+  railway: 'kereta',
+  park: 'taman',
+  cinema: 'bioskop',
+  lodging: 'hotel',
 };
 
 export const EMPTY_GEOJSON: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+
+export const HEAT_LAYERS = ['heat-income', 'heat-expense'] as const;
+
+const HEAT_RED = [
+  'rgba(255,214,150,0)', 'rgba(255,205,140,.35)', 'rgba(250,160,110,.72)',
+  'rgba(236,104,76,.86)', 'rgba(212,58,48,.93)', 'rgba(158,24,28,.97)',
+];
+const HEAT_GREEN = [
+  'rgba(208,240,190,0)', 'rgba(196,234,178,.38)', 'rgba(142,209,146,.74)',
+  'rgba(82,172,108,.86)', 'rgba(40,128,76,.93)', 'rgba(16,84,48,.97)',
+];
+
+function heat(type: 'income' | 'expense', colors: string[]): HeatmapLayerSpecification {
+  return {
+    id: `heat-${type}`,
+    type: 'heatmap',
+    source: 'spending',
+    filter: ['==', ['get', 'type'], type],
+    paint: {
+      'heatmap-weight': ['get', 'weight'],
+      'heatmap-intensity': grow(6, 1.5, 11, 2, 16, 2.6),
+      'heatmap-radius': grow(6, 22, 9, 42, 11, 74, 13, 130, 16, 300),
+      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.85, 16, 0.6],
+      'heatmap-color': [
+        'interpolate', ['linear'], ['heatmap-density'],
+        ...[0, 0.06, 0.2, 0.42, 0.68, 1].flatMap((stop, i) => [stop, colors[i]]),
+      ] as unknown as ExpressionSpecification,
+    },
+  };
+}
 
 export function buildMapStyle(dark: boolean, spending?: GeoJSON.FeatureCollection): StyleSpecification {
   const c = dark ? DARK : LIGHT;
@@ -227,17 +258,16 @@ export function buildMapStyle(dark: boolean, spending?: GeoJSON.FeatureCollectio
         minzoom: 14.5,
         filter: [
           'all',
-          ['in', ['get', 'class'], ['literal', Object.keys(POI_EMOJI)]],
+          ['in', ['get', 'class'], ['literal', Object.keys(POI_ICON)]],
           ['<=', ['get', 'rank'], ['step', ['zoom'], 6, 16, 16, 17, 60]],
         ],
         layout: {
           'icon-image': [
             'match',
             ['get', 'class'],
-            ...Object.entries(POI_EMOJI).flatMap(([k, v]) => [k, `emoji:${v}`]),
-            'emoji:📍',
+            ...Object.entries(POI_ICON).flatMap(([k, v]) => [k, `tempat:${v}`]),
+            'tempat:toko',
           ] as unknown as ExpressionSpecification,
-          'icon-size': 0.5,
           'text-field': NAME,
           'text-font': FONT,
           'text-size': 11,
@@ -266,53 +296,29 @@ export function buildMapStyle(dark: boolean, spending?: GeoJSON.FeatureCollectio
         },
         paint: { 'text-color': c.text, 'text-halo-color': c.halo, 'text-halo-width': 2 },
       },
-      ...(spending
-        ? [
-            {
-              id: 'heat',
-              type: 'heatmap' as const,
-              source: 'spending',
-              paint: {
-                'heatmap-weight': ['get', 'weight'] as ExpressionSpecification,
-                'heatmap-intensity': grow(6, 1.5, 11, 2, 16, 2.6),
-                'heatmap-radius': grow(6, 22, 9, 42, 11, 74, 13, 130, 16, 300),
-                'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 12, 0.85, 16, 0.6] as ExpressionSpecification,
-                'heatmap-color': [
-                  'interpolate', ['linear'], ['heatmap-density'],
-                  0, 'rgba(255,221,120,0)',
-                  0.06, 'rgba(255,221,120,.35)',
-                  0.2, 'rgba(255,200,87,.72)',
-                  0.42, 'rgba(250,150,66,.86)',
-                  0.68, 'rgba(235,92,52,.93)',
-                  1, 'rgba(201,42,36,.97)',
-                ] as ExpressionSpecification,
-              },
-            },
-          ]
-        : []),
+      // Hijau digambar lebih dulu, jadi merah tetap terlihat di tempat keduanya bertemu
+      ...(spending ? [heat('income', HEAT_GREEN), heat('expense', HEAT_RED)] : []),
     ],
   };
 }
 
-/** Menggambar emoji atau pola pohon ke kanvas saat peta memintanya. */
-export function drawMapImage(id: string): ImageData | null {
+/** Ikon tempat umum dan pola pohon hutan, digambar dari SVG saat peta memintanya. */
+export async function drawMapImage(id: string): Promise<ImageData | null> {
   const trees = id === 'trees';
-  if (!trees && !id.startsWith('emoji:')) return null;
-  const size = trees ? 96 : 44;
+  if (!trees && !id.startsWith('tempat:')) return null;
+  const image = new Image(120, 120);
+  image.src = `/ikon/tempat/${trees ? 'taman' : id.slice(7)}.svg`;
+  await image.decode();
+  const size = trees ? 96 : 52;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
   if (trees) {
-    ctx.font = '30px sans-serif';
-    ctx.fillText('🌳', 24, 26);
-    ctx.font = '24px sans-serif';
-    ctx.fillText('🌳', 70, 70);
+    ctx.drawImage(image, 4, 4, 42, 42);
+    ctx.drawImage(image, 54, 54, 34, 34);
   } else {
-    ctx.font = '34px sans-serif';
-    ctx.fillText(id.slice(6), size / 2, size / 2 + 2);
+    ctx.drawImage(image, 0, 0, size, size);
   }
   return ctx.getImageData(0, 0, size, size);
 }

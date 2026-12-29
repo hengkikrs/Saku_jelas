@@ -1,10 +1,10 @@
 'use client';
 
 import React from 'react';
-import { Pencil, Trash2, type LucideIcon } from 'lucide-react';
-import { formatDateId, formatRupiah } from '@/lib/finance-utils';
-import type { Category, TransactionItem } from '@/lib/types';
+import { formatRupiah } from '@/lib/finance-utils';
+import type { Category, TransactionItem, TransactionType } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { Ikon, categoryStyle, type IkonName } from './Ikon';
 
 /* ---------- Kelas bersama ---------- */
 
@@ -24,33 +24,14 @@ export const fieldClass =
   'w-full rounded-xl border-2 border-line-strong bg-surface px-3.5 py-2 text-base sm:text-sm text-ink placeholder:text-ink-3 focus:outline-none focus:border-brand-ink focus:ring-2 focus:ring-brand-ink/30 disabled:opacity-60';
 export const labelClass = 'mb-1.5 block text-sm font-bold text-ink-2';
 
-/* ---------- Kategori: satu emoji dan satu warna tetap di semua halaman ---------- */
-
-const CATEGORY_STYLE: Record<Category, { color: string; emoji: string }> = {
-  'Makanan & Minuman': { color: '#90b799', emoji: '🍔' },
-  'Belanja Harian': { color: '#d58064', emoji: '🛒' },
-  Transportasi: { color: '#ecb955', emoji: '🛵' },
-  'Tagihan & Utilitas': { color: '#7fb0bd', emoji: '🧾' },
-  Kesehatan: { color: '#e79aa0', emoji: '💊' },
-  Hiburan: { color: '#a88bb5', emoji: '🎮' },
-  Pendidikan: { color: '#b48a5e', emoji: '📚' },
-  'Tempat Tinggal': { color: '#4a7290', emoji: '🏠' },
-  'Gaji & Usaha': { color: '#90b799', emoji: '💰' },
-  'Investasi & Bonus': { color: '#ecb955', emoji: '📈' },
-  Lainnya: { color: '#b9aa95', emoji: '📦' },
-};
-
-export function categoryStyle(category: Category) {
-  return CATEGORY_STYLE[category] ?? CATEGORY_STYLE.Lainnya;
-}
+/* ---------- Kategori ---------- */
 
 export function CategoryIcon({ category, className }: { category: Category; className?: string }) {
-  const { color, emoji } = categoryStyle(category);
+  const { color, icon } = categoryStyle(category);
   return (
     <span
-      aria-hidden="true"
       className={cn(
-        'flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 text-xl leading-none',
+        'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 p-0.5',
         className
       )}
       style={{
@@ -58,16 +39,7 @@ export function CategoryIcon({ category, className }: { category: Category; clas
         borderColor: `color-mix(in srgb, ${color} 72%, var(--ink))`,
       }}
     >
-      {emoji}
-    </span>
-  );
-}
-
-/** Emoji hiasan di belakang judul; tidak dibacakan pembaca layar. */
-export function Emoji({ children }: { children: string }) {
-  return (
-    <span aria-hidden="true" className="ml-1.5 inline-block text-[0.9em]">
-      {children}
+      <Ikon name={icon} className="h-full w-full" />
     </span>
   );
 }
@@ -82,20 +54,30 @@ export function heatLevel(intensity: number): 0 | 1 | 2 | 3 | 4 {
   return 4;
 }
 
-export function heatClass(intensity: number): string {
-  return `heat-${heatLevel(intensity)}`;
+export function heatClass(intensity: number, type: TransactionType = 'expense'): string {
+  return levelClass(heatLevel(intensity), type);
 }
 
-export function HeatLegend({ from = 'Rendah', to = 'Tinggi' }: { from?: string; to?: string }) {
+/** Merah untuk uang keluar, hijau untuk uang masuk; tingkat 0 berarti kosong. */
+export function levelClass(level: number, type: TransactionType): string {
+  return type === 'income' && level > 0 ? `heat-in-${level}` : `heat-${level}`;
+}
+
+/** Keterangan warna; tanda + dan - membuatnya terbaca tanpa membedakan warna. */
+export function HeatLegend({ types = ['expense'] }: { types?: readonly TransactionType[] }) {
   return (
-    <span className="inline-flex items-center gap-2 text-xs text-ink-3">
-      {from}
-      <span className="inline-flex gap-0.5" aria-hidden="true">
-        {[0, 1, 2, 3, 4].map((n) => (
-          <span key={n} className={`h-3 w-5 first:rounded-l last:rounded-r heat-${n}`} />
-        ))}
-      </span>
-      {to}
+    <span className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-ink-3">
+      {types.map((type) => (
+        <span key={type} className="inline-flex items-center gap-2">
+          {type === 'income' ? '+ Masuk' : '- Keluar'}
+          <span className="inline-flex gap-0.5" aria-hidden="true">
+            {[1, 2, 3, 4].map((n) => (
+              <span key={n} className={`h-3 w-5 first:rounded-l last:rounded-r ${levelClass(n, type)}`} />
+            ))}
+          </span>
+          <span className="sr-only">makin pekat makin besar</span>
+        </span>
+      ))}
     </span>
   );
 }
@@ -144,7 +126,7 @@ export function Segmented<T extends string>({
   label,
   className,
 }: {
-  options: readonly { id: T; label: string; icon?: LucideIcon; count?: number; dot?: string }[];
+  options: readonly { id: T; label: string; icon?: IkonName; count?: number; dot?: string }[];
   value: T;
   onChange: (id: T) => void;
   label: string;
@@ -156,7 +138,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       className={cn('flex w-fit max-w-full flex-wrap gap-1.5 sm:gap-2', className)}
     >
-      {options.map(({ id, label: text, icon: Icon, count, dot }) => (
+      {options.map(({ id, label: text, icon, count, dot }) => (
         <button
           key={id}
           type="button"
@@ -169,7 +151,7 @@ export function Segmented<T extends string>({
               : 'border-line-strong bg-surface text-ink hover:bg-sunken'
           )}
         >
-          {Icon && <Icon className="hidden h-4 w-4 sm:block" aria-hidden="true" />}
+          {icon && <Ikon name={icon} className="-my-1 hidden sm:block" />}
           {dot && (
             <span
               aria-hidden="true"
@@ -278,75 +260,6 @@ export function FitText({
         {children}
       </span>
     </span>
-  );
-}
-
-/** Satu baris transaksi, dipakai di Ringkasan, Peta, dan Transaksi versi ponsel. */
-export function TransactionRow({
-  tx,
-  onOpen,
-  onEdit,
-  onDelete,
-  showDate = true,
-}: {
-  tx: TransactionItem;
-  onOpen?: (tx: TransactionItem) => void;
-  onEdit?: (tx: TransactionItem) => void;
-  onDelete?: (id: string) => void;
-  showDate?: boolean;
-}) {
-  const body = (
-    <>
-      <CategoryIcon category={tx.category} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-display text-base font-medium text-ink">{tx.merchant}</span>
-        <span className="mt-0.5 block truncate text-[13px] text-ink-3">
-          {showDate ? formatDateId(tx.date) : tx.time}, {tx.district}
-          {tx.receiptSource === 'ocr' && ', dari struk'}
-        </span>
-      </span>
-    </>
-  );
-  const bodyClass = 'flex min-w-0 flex-1 items-center gap-3 text-left';
-
-  return (
-    <li className="flex items-center gap-2 px-4 py-3 transition-colors hover:bg-sunken sm:px-6">
-      {onOpen ? (
-        <button
-          type="button"
-          onClick={() => onOpen(tx)}
-          aria-label={`Lihat rincian ${tx.merchant}`}
-          className={bodyClass}
-        >
-          {body}
-          <SignedAmount tx={tx} className="text-sm" />
-        </button>
-      ) : (
-        <div className={bodyClass}>
-          {body}
-          <SignedAmount tx={tx} className="text-sm" />
-        </div>
-      )}
-      {(onEdit || onDelete) && (
-        <span className="-mr-2 flex shrink-0">
-          {onEdit && (
-            <IconButton aria-label={`Ubah transaksi ${tx.merchant}`} onClick={() => onEdit(tx)}>
-              <Pencil className="h-4 w-4" />
-            </IconButton>
-          )}
-          {onDelete && (
-            <IconButton
-              tone="danger"
-              aria-label={`Hapus transaksi ${tx.merchant}`}
-              onClick={() => onDelete(tx.id)}
-              className="hidden sm:inline-flex"
-            >
-              <Trash2 className="h-4 w-4" />
-            </IconButton>
-          )}
-        </span>
-      )}
-    </li>
   );
 }
 

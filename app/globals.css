@@ -51,15 +51,20 @@
 
   --donut-line: #2f4a60;
 
+  /* Uang keluar merah, uang masuk hijau; tinta di atasnya minimal 4,5:1 */
   --heat-0: #f1e4cc;
-  --heat-1: #f8d3b6;
-  --heat-2: #eea985;
-  --heat-3: #d06d4c;
-  --heat-4: #96391f;
+  --heat-1: #f9cfc5;
+  --heat-2: #eda091;
+  --heat-3: #c94b40;
+  --heat-4: #8c211c;
+  --heat-in-1: #cfe5cd;
+  --heat-in-2: #94c59d;
+  --heat-in-3: #3f8257;
+  --heat-in-4: #1c5433;
   --heat-ink-0: #6d5e50;
   --heat-ink-1: #231a12;
   --heat-ink-2: #231a12;
-  --heat-ink-3: #180f08;
+  --heat-ink-3: #ffffff;
   --heat-ink-4: #ffffff;
 }
 
@@ -107,10 +112,14 @@
   --donut-line: #17120f;
 
   --heat-0: #392f26;
-  --heat-1: #5c3829;
-  --heat-2: #8f4b33;
-  --heat-3: #d47451;
-  --heat-4: #fbc9ac;
+  --heat-1: #5e2e29;
+  --heat-2: #97423a;
+  --heat-3: #e07b6c;
+  --heat-4: #ffc6ba;
+  --heat-in-1: #2b4735;
+  --heat-in-2: #3c6d4c;
+  --heat-in-3: #72b888;
+  --heat-in-4: #c3ebcc;
   --heat-ink-0: #b7a48b;
   --heat-ink-1: #f8eedd;
   --heat-ink-2: #ffffff;
@@ -189,12 +198,16 @@
 }
 
 @layer components {
-  /* Skala panas satu warna, dipakai semua peta */
+  /* Skala panas: heat untuk uang keluar, heat-in untuk uang masuk */
   .heat-0 { background: var(--heat-0); color: var(--heat-ink-0); }
   .heat-1 { background: var(--heat-1); color: var(--heat-ink-1); }
   .heat-2 { background: var(--heat-2); color: var(--heat-ink-2); }
   .heat-3 { background: var(--heat-3); color: var(--heat-ink-3); }
   .heat-4 { background: var(--heat-4); color: var(--heat-ink-4); }
+  .heat-in-1 { background: var(--heat-in-1); color: var(--heat-ink-1); }
+  .heat-in-2 { background: var(--heat-in-2); color: var(--heat-ink-2); }
+  .heat-in-3 { background: var(--heat-in-3); color: var(--heat-ink-3); }
+  .heat-in-4 { background: var(--heat-in-4); color: var(--heat-ink-4); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -240,22 +253,22 @@
 .map-pin[data-view='none'] {
   visibility: hidden;
 }
-.map-pin-fire {
-  font-size: 30px;
-  line-height: 1;
-  filter: drop-shadow(0 2px 2px rgb(80 20 0 / 0.45));
+.map-pin-zone {
+  width: 42px;
+  height: 42px;
+  filter: drop-shadow(0 2px 2px rgb(60 35 15 / 0.45));
 }
 .map-pin-badge {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 2px solid var(--edge);
+  width: 38px;
+  height: 38px;
+  border: 2px solid var(--out);
   border-radius: 12px 12px 12px 3px;
   background: var(--surface);
-  font-size: 18px;
-  line-height: 1;
+  padding: 2px;
   box-shadow: 0 3px 5px rgb(60 35 15 / 0.35);
+}
+.map-pin[data-type='income'] .map-pin-badge {
+  border-color: var(--in);
 }
 .map-pin-capy {
   width: 52px;
@@ -276,6 +289,13 @@
   line-height: 1.25;
   text-align: center;
 }
+.map-pin-text span {
+  color: var(--out);
+  font-weight: 700;
+}
+.map-pin[data-type='income'] .map-pin-text span {
+  color: var(--in);
+}
 .map-pin-text b {
   max-width: 100%;
   overflow: hidden;
@@ -291,6 +311,9 @@
   background: var(--brand);
   color: #fff;
 }
+.map-pin[data-selected='true'] .map-pin-text span {
+  color: #fff;
+}
 .map-me {
   width: 18px;
   height: 18px;
@@ -300,8 +323,8 @@
   box-shadow: 0 0 0 6px rgb(47 127 196 / 0.28);
 }
 .map-drop {
-  font-size: 34px;
-  line-height: 1;
+  width: 44px;
+  height: 44px;
   cursor: grab;
   filter: drop-shadow(0 3px 2px rgb(60 35 15 / 0.45));
 }

@@ -4,28 +4,32 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { LogIn, LogOut, Menu, Moon, Plus, RotateCcw, Sun, X } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
-import { useStore } from './StoreProvider';
+import { useStore, type PhotoChange } from './StoreProvider';
 import { OverviewView } from './OverviewView';
 import { TransactionsView } from './TransactionsView';
 import { HeatmapView } from './HeatmapView';
 import { OcrScannerView } from './OcrScannerView';
 import { BudgetsView } from './BudgetsView';
 import { ReportsView, type ReportSection } from './ReportsView';
+import { CapyDialog } from './CapyDialog';
+import { Ikon, type IkonName } from './Ikon';
 import { SuccessDialog, type SavedTransaction } from './SuccessDialog';
 import { TransactionModal } from './TransactionModal';
+import { DaySheet, TransactionDetail } from './TransactionSheets';
 import { Doodles, LogoMark, Mascot, type MascotPose } from './Mascot';
 import { IconButton, Segmented, btnPrimary, btnSecondary, linkButton } from './ui';
+import { useCapyChoice } from '@/lib/capy';
 import { primeCheer } from '@/lib/cheer';
 import { filterByPeriod } from '@/lib/finance-utils';
 import type { AppTab, PeriodFilter, TransactionItem } from '@/lib/types';
 
-const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; emoji: string }[] = [
-  { id: 'overview', label: 'Ringkasan', shortLabel: 'Ringkasan', emoji: '🏠' },
-  { id: 'transactions', label: 'Transaksi', shortLabel: 'Transaksi', emoji: '📝' },
-  { id: 'heatmap', label: 'Peta Pengeluaran', shortLabel: 'Peta', emoji: '🗺️' },
-  { id: 'ocr', label: 'Pindai Struk', shortLabel: 'Struk', emoji: '📸' },
-  { id: 'budgets', label: 'Anggaran', shortLabel: 'Anggaran', emoji: '🎯' },
-  { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', emoji: '📊' },
+const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; icon: IkonName }[] = [
+  { id: 'overview', label: 'Ringkasan', shortLabel: 'Ringkasan', icon: 'beranda' },
+  { id: 'transactions', label: 'Transaksi', shortLabel: 'Transaksi', icon: 'catat' },
+  { id: 'heatmap', label: 'Peta Masuk & Keluar', shortLabel: 'Peta', icon: 'peta' },
+  { id: 'ocr', label: 'Pindai Struk', shortLabel: 'Struk', icon: 'kamera' },
+  { id: 'budgets', label: 'Anggaran', shortLabel: 'Anggaran', icon: 'target' },
+  { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: 'grafik' },
 ];
 
 const PAGES: Record<AppTab, { title: string; subtitle: string; pose?: MascotPose }> = {
@@ -37,8 +41,8 @@ const PAGES: Record<AppTab, { title: string; subtitle: string; pose?: MascotPose
     pose: 'mikir',
   },
   heatmap: {
-    title: 'Peta Pengeluaran',
-    subtitle: 'Lihat di mana dan kapan uang paling banyak keluar.',
+    title: 'Peta Pemasukan & Pengeluaran',
+    subtitle: 'Lihat di mana dan kapan uang masuk dan keluar.',
     pose: 'jelajah',
   },
   ocr: {
@@ -101,6 +105,11 @@ export function AppShell() {
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedTransaction | null>(null);
+  const [dayOpen, setDayOpen] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [capyOpen, setCapyOpen] = useState(false);
+  const capyChoice = useCapyChoice();
+  const detailTx = detailId ? transactions.find((t) => t.id === detailId) : undefined;
 
   useEffect(() => {
     let raf = 0;
@@ -147,33 +156,38 @@ export function AppShell() {
 
   const handleOpenAdd = () => {
     // Gambar popup diunduh lebih dulu supaya langsung muncul saat data tersimpan
-    new Image().src = '/stiker/gajian-lompat.webp';
+    new Image().src = `/stiker/${capyChoice ?? 'l'}/gajian-lompat.webp`;
     setSaved(null);
     setEditingTx(null);
     setModalOpen(true);
   };
 
+  const handleOpenDetail = (tx: TransactionItem) => setDetailId(tx.id);
+
   const handleOpenEdit = (tx: TransactionItem) => {
+    setDetailId(null);
+    setDayOpen(null);
     setEditingTx(tx);
     setModalOpen(true);
   };
 
-  const saveNew = async (data: Omit<TransactionItem, 'id' | 'ownerId'>) => {
+  const saveNew = async (data: Omit<TransactionItem, 'id' | 'ownerId'>, photo?: PhotoChange) => {
     primeCheer();
-    await addTransaction(data);
+    await addTransaction(data, photo);
     setSaved(data);
   };
   const closeSaved = useCallback(() => setSaved(null), []);
 
   const handleSaveModal = async (
     data: Omit<TransactionItem, 'id' | 'ownerId'>,
-    editingId?: string
+    editingId?: string,
+    photo?: PhotoChange
   ) => {
     if (editingId) {
-      await updateTransaction(editingId, data);
+      await updateTransaction(editingId, data, photo);
       showToast('Perubahan transaksi berhasil disimpan.');
     } else {
-      await saveNew(data);
+      await saveNew(data, photo);
     }
   };
 
@@ -211,8 +225,8 @@ export function AppShell() {
             </span>
           </button>
 
-          <div className="-ml-1 flex h-[68px] min-w-0 flex-1 items-center gap-3 rounded-r-2xl border-2 border-edge bg-surface pr-3.5 pl-4 shadow-card">
-            <nav aria-label="Navigasi utama" className="flex min-w-0 flex-1 items-center gap-0.5 min-[1340px]:gap-1">
+          <div className="-ml-1 flex h-[74px] min-w-0 flex-1 items-center gap-3 rounded-r-2xl border-2 border-edge bg-surface pr-3.5 pl-4 shadow-card">
+            <nav aria-label="Navigasi utama" className="flex min-w-0 flex-1 items-center gap-1 xl:gap-1.5">
               {NAV_ITEMS.map((item) => {
                 const active = activeTab === item.id;
                 return (
@@ -221,16 +235,14 @@ export function AppShell() {
                     type="button"
                     onClick={() => setActiveTab(item.id)}
                     aria-current={active ? 'page' : undefined}
-                    className={`inline-flex min-w-0 items-center gap-1.5 rounded-xl border-2 px-2.5 py-1.5 font-display text-[15px] whitespace-nowrap transition-colors ${
+                    className={`flex min-w-0 flex-col items-center rounded-xl border-2 px-2 pt-0.5 pb-1 font-display text-sm leading-tight whitespace-nowrap transition-colors xl:px-3 ${
                       active
                         ? 'border-sage-edge bg-sage font-medium text-on-tint shadow-btn'
                         : 'border-transparent text-ink hover:bg-sunken'
                     }`}
                   >
-                    <span aria-hidden="true" className="hidden text-lg leading-none min-[1340px]:inline">
-                      {item.emoji}
-                    </span>
-                    <span className="truncate">{item.shortLabel}</span>
+                    <Ikon name={item.icon} className="h-9 w-9" />
+                    <span className="max-w-full truncate">{item.shortLabel}</span>
                   </button>
                 );
               })}
@@ -248,6 +260,9 @@ export function AppShell() {
                 onClick={toggleTheme}
               >
                 {darkMode ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+              </IconButton>
+              <IconButton aria-label="Ganti kapibara" title="Ganti kapibara" onClick={() => setCapyOpen(true)}>
+                <Ikon name="kepala" className="h-9 w-9" />
               </IconButton>
               {authReady && user ? (
                 <>
@@ -351,15 +366,13 @@ export function AppShell() {
                         setMobileMenuOpen(false);
                       }}
                       aria-current={active ? 'page' : undefined}
-                      className={`w-full flex items-center gap-3 rounded-xl border-2 px-3.5 py-2 font-display text-base ${
+                      className={`w-full flex items-center gap-3 rounded-xl border-2 px-2.5 py-1.5 text-left font-display text-base ${
                         active
                           ? 'border-sage-edge bg-sage text-on-tint'
                           : 'border-transparent text-ink'
                       }`}
                     >
-                      <span aria-hidden="true" className="text-lg leading-none">
-                        {item.emoji}
-                      </span>
+                      <Ikon name={item.icon} className="-my-1 h-9 w-9" />
                       {item.label}
                     </button>
                   );
@@ -398,6 +411,17 @@ export function AppShell() {
                 >
                   <span>{darkMode ? 'Mode terang' : 'Mode gelap'}</span>
                   {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setCapyOpen(true);
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-sm text-ink-2"
+                >
+                  <span>Ganti kapibara</span>
+                  <Ikon name="kepala" className="-mr-1.5" />
                 </button>
               </div>
             </motion.aside>
@@ -443,7 +467,7 @@ export function AppShell() {
             )}
           </div>
 
-          <div className="no-print flex flex-col gap-2 sm:items-end">
+          <div className="no-print flex flex-col gap-2 max-sm:w-full sm:items-end">
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3">
               {mode === 'cloud' ? (
                 'Tersimpan di akun Anda'
@@ -466,7 +490,10 @@ export function AppShell() {
                 label="Filter rentang waktu"
                 value={period}
                 onChange={setPeriod}
+                className="max-sm:grid max-sm:w-full max-sm:grid-cols-5 max-sm:gap-1 max-sm:*:px-0 max-[400px]:*:text-[13px]"
                 options={[
+                  { id: '1d', label: '1 hari' },
+                  { id: '7d', label: '7 hari' },
                   { id: '1m', label: '30 hari' },
                   { id: '3m', label: '3 bulan' },
                   { id: 'all', label: 'Semua' },
@@ -501,6 +528,7 @@ export function AppShell() {
                   budgets={budgets}
                   onNavigate={setActiveTab}
                   onAddNew={handleOpenAdd}
+                  onOpen={handleOpenDetail}
                   onEdit={handleOpenEdit}
                   onDelete={(id) => void handleDeleteTx(id)}
                   onImportDemo={() => void importDemoToCloud()}
@@ -511,7 +539,9 @@ export function AppShell() {
               {activeTab === 'transactions' && (
                 <TransactionsView
                   transactions={periodTransactions}
+                  allTransactions={transactions}
                   onAddNew={handleOpenAdd}
+                  onOpen={handleOpenDetail}
                   onEdit={handleOpenEdit}
                   onDelete={(id) => void handleDeleteTx(id)}
                 />
@@ -520,6 +550,9 @@ export function AppShell() {
               {activeTab === 'heatmap' && (
                 <HeatmapView
                   transactions={periodTransactions}
+                  allTransactions={transactions}
+                  onOpen={handleOpenDetail}
+                  onOpenDay={setDayOpen}
                   onEdit={handleOpenEdit}
                   onAddNew={handleOpenAdd}
                 />
@@ -552,6 +585,7 @@ export function AppShell() {
                   onSectionChange={setReportSection}
                   wealth={wealth}
                   onWealthChange={saveWealth}
+                  onOpenDay={setDayOpen}
                 />
               )}
             </motion.div>
@@ -577,12 +611,9 @@ export function AppShell() {
               }`}
             >
               <span
-                aria-hidden="true"
-                className={`rounded-full border-2 px-2.5 py-0.5 text-lg leading-tight ${
-                  active ? 'border-sage-edge bg-sage' : 'border-transparent'
-                }`}
+                className={`rounded-full border-2 px-2 ${active ? 'border-sage-edge bg-sage' : 'border-transparent'}`}
               >
-                {item.emoji}
+                <Ikon name={item.icon} className="h-8 w-8" />
               </span>
               <span className="truncate max-w-full">{item.shortLabel}</span>
             </button>
@@ -600,6 +631,32 @@ export function AppShell() {
         }}
         onSave={handleSaveModal}
       />
+
+      {dayOpen && (
+        <DaySheet
+          date={dayOpen}
+          transactions={transactions}
+          onClose={() => setDayOpen(null)}
+          onOpen={handleOpenDetail}
+        />
+      )}
+      {detailTx && (
+        <TransactionDetail
+          key={detailTx.id}
+          tx={detailTx}
+          onClose={() => setDetailId(null)}
+          onEdit={handleOpenEdit}
+          onDelete={(id) => void handleDeleteTx(id)}
+        />
+      )}
+      {(capyChoice === null || capyOpen) && (
+        <CapyDialog
+          current={capyChoice ?? null}
+          signedIn={Boolean(user)}
+          onSignIn={() => void signInWithGoogle()}
+          onClose={() => setCapyOpen(false)}
+        />
+      )}
 
       <SuccessDialog saved={saved} onClose={closeSaved} onAddMore={handleOpenAdd} />
 

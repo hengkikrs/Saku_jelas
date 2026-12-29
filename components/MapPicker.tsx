@@ -2,8 +2,10 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Marker, type Map as MapLibre } from 'maplibre-gl';
+import { useCapy, type Capy } from '@/lib/capy';
 import type { GeoPoint } from '@/lib/geo';
 import { createMap } from './map-base';
+import { ikonSrc } from './Ikon';
 import { useIsDark } from './use-dark';
 
 /** Peta kecil di form: ketuk atau geser penanda untuk membetulkan titik. */
@@ -21,6 +23,7 @@ export default function MapPicker({
   const markerRef = useRef<Marker | null>(null);
   const [failed, setFailed] = useState(false);
   const dark = useIsDark();
+  const capyRef = useRef<Capy>(useCapy() ?? 'l');
   const pickRef = useRef(onPick);
   const startRef = useRef({ point: point ?? fallback, dark });
   useEffect(() => {
@@ -60,9 +63,11 @@ export default function MapPicker({
       return;
     }
     if (!markerRef.current) {
-      const el = document.createElement('span');
+      const el = document.createElement('img');
       el.className = 'map-drop';
-      el.textContent = '📍';
+      el.src = ikonSrc('pin', capyRef.current);
+      el.alt = '';
+      el.draggable = false;
       const marker = new Marker({ element: el, anchor: 'bottom', draggable: true });
       marker.on('dragend', () => {
         const at = marker.getLngLat();

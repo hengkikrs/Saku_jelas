@@ -1,36 +1,29 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
   Download,
   Pencil,
   Plus,
-  Receipt,
   Search,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   buildTransactionsCsv,
   formatDateId,
   formatRupiah,
 } from '@/lib/finance-utils';
-import {
-  ALL_CATEGORIES,
-  DISTRICTS,
-  type TransactionItem,
-} from '@/lib/types';
+import { listRegions, regionOf } from '@/lib/geo';
+import { ALL_CATEGORIES, type TransactionItem } from '@/lib/types';
+import { TransactionRow, TransactionThumb } from './TransactionRow';
 import {
   Card,
-  CategoryIcon,
   IconButton,
   Pill,
   Segmented,
   SignedAmount,
-  TransactionRow,
   btnPrimary,
-  btnQuiet,
   btnSecondary,
   fieldClass,
   linkButton,
@@ -38,36 +31,43 @@ import {
 
 interface TransactionsViewProps {
   transactions: TransactionItem[];
+  /** Seluruh catatan, supaya pilihan wilayah tidak berubah-ubah mengikuti periode */
+  allTransactions: TransactionItem[];
   onAddNew: () => void;
+  onOpen: (tx: TransactionItem) => void;
   onEdit: (tx: TransactionItem) => void;
   onDelete: (id: string) => void;
 }
 
 export function TransactionsView({
   transactions,
+  allTransactions,
   onAddNew,
+  onOpen,
   onEdit,
   onDelete,
 }: TransactionsViewProps) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [districtFilter, setDistrictFilter] = useState<string>('all');
-  const [detailTx, setDetailTx] = useState<TransactionItem | null>(null);
+  const [regionChoice, setRegionChoice] = useState<string>('all');
+  const regions = useMemo(() => listRegions(allTransactions), [allTransactions]);
+  // Wilayah yang catatan terakhirnya dihapus tidak boleh menyembunyikan semua transaksi
+  const regionFilter = regions.includes(regionChoice) ? regionChoice : 'all';
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return transactions.filter((t) => {
       if (typeFilter !== 'all' && t.type !== typeFilter) return false;
       if (categoryFilter !== 'all' && t.category !== categoryFilter) return false;
-      if (districtFilter !== 'all' && t.district !== districtFilter) return false;
+      if (regionFilter !== 'all' && regionOf(t) !== regionFilter) return false;
       if (q) {
-        const hay = `${t.title} ${t.merchant} ${t.location} ${t.district} ${t.category} ${t.notes}`.toLowerCase();
+        const hay = `${t.title} ${t.merchant} ${t.location} ${regionOf(t)} ${t.category} ${t.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [transactions, search, typeFilter, categoryFilter, districtFilter]);
+  }, [transactions, search, typeFilter, categoryFilter, regionFilter]);
 
   const filteredTotal = useMemo(() => {
     let inc = 0;
@@ -100,17 +100,8 @@ export function TransactionsView({
     return Array.from(groups.values());
   }, [filtered]);
 
-  useEffect(() => {
-    if (!detailTx) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDetailTx(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [detailTx]);
-
   const hasFilter =
-    Boolean(search) || typeFilter !== 'all' || categoryFilter !== 'all' || districtFilter !== 'all';
+    Boolean(search) || typeFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all';
 
   const handleExportCsv = () => {
     const csv = buildTransactionsCsv(filtered);
@@ -129,20 +120,8 @@ export function TransactionsView({
     setSearch('');
     setTypeFilter('all');
     setCategoryFilter('all');
-    setDistrictFilter('all');
+    setRegionChoice('all');
   };
-
-  const details: [string, string][] = detailTx
-    ? [
-        ['Keterangan', detailTx.title],
-        ['Waktu', `${formatDateId(detailTx.date, 'long')}, ${detailTx.time}`],
-        ['Kategori', detailTx.category],
-        ['Metode bayar', detailTx.paymentMethod],
-        ['Lokasi', detailTx.location ? `${detailTx.location}, ${detailTx.district}` : detailTx.district],
-        ['Sumber', detailTx.receiptSource === 'ocr' ? 'Dipindai dari struk' : 'Dicatat manual'],
-        ...(detailTx.notes ? ([['Catatan', detailTx.notes]] as [string, string][]) : []),
-      ]
-    : [];
 
   return (
     <div className="space-y-5">
@@ -177,15 +156,15 @@ export function TransactionsView({
               ))}
             </select>
             <select
-              value={districtFilter}
-              onChange={(e) => setDistrictFilter(e.target.value)}
+              value={regionFilter}
+              onChange={(e) => setRegionChoice(e.target.value)}
               aria-label="Filter wilayah"
               className={cn(fieldClass, 'px-2 sm:w-auto sm:px-3')}
             >
               <option value="all">Semua wilayah</option>
-              {DISTRICTS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
+              {regions.map((region) => (
+                <option key={region} value={region}>
+                  {region}
                 </option>
               ))}
             </select>
@@ -248,7 +227,7 @@ export function TransactionsView({
 
               <ul className="divide-y divide-line md:hidden">
                 {items.map((tx) => (
-                  <TransactionRow key={tx.id} tx={tx} onOpen={setDetailTx} showDate={false} />
+                  <TransactionRow key={tx.id} tx={tx} onOpen={onOpen} showDate={false} />
                 ))}
               </ul>
 
@@ -260,10 +239,10 @@ export function TransactionsView({
                   >
                     <button
                       type="button"
-                      onClick={() => setDetailTx(tx)}
+                      onClick={() => onOpen(tx)}
                       className="group flex min-w-0 items-center gap-3 text-left"
                     >
-                      <CategoryIcon category={tx.category} />
+                      <TransactionThumb tx={tx} />
                       <span className="min-w-0">
                         <span className="block truncate font-display text-base font-medium text-ink group-hover:underline">
                           {tx.merchant}
@@ -276,7 +255,7 @@ export function TransactionsView({
                     </button>
                     <span className="truncate text-ink-2">{tx.category}</span>
                     <span className="min-w-0 text-ink-2">
-                      <span className="block truncate">{tx.district}</span>
+                      <span className="block truncate">{regionOf(tx)}</span>
                       <span className="block truncate text-[13px] text-ink-3">
                         {tx.paymentMethod}
                       </span>
@@ -337,84 +316,6 @@ export function TransactionsView({
           </button>
         </aside>
       </div>
-
-      {detailTx && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Rincian transaksi"
-        >
-          <div onClick={() => setDetailTx(null)} className="fixed inset-0 bg-slate-950/55" />
-          <div className="relative z-10 max-h-[90dvh] w-full max-w-md space-y-5 overflow-y-auto rounded-t-2xl border-2 border-edge bg-surface p-6 sm:rounded-2xl">
-            <div className="flex items-start gap-3">
-              <CategoryIcon category={detailTx.category} className="h-11 w-11" />
-              <div className="min-w-0 flex-1">
-                <h3 className="text-lg leading-tight font-bold text-ink">{detailTx.merchant}</h3>
-                <p className="text-sm text-ink-3">
-                  {detailTx.type === 'income' ? 'Pemasukan' : 'Pengeluaran'}
-                </p>
-              </div>
-              <IconButton
-                aria-label="Tutup rincian"
-                onClick={() => setDetailTx(null)}
-                className="-mt-1 -mr-2"
-              >
-                <X className="h-5 w-5" />
-              </IconButton>
-            </div>
-
-            <SignedAmount tx={detailTx} className="block text-3xl font-extrabold tracking-tight" />
-
-            <dl className="divide-y divide-line border-y border-line text-sm">
-              {details.map(([label, value]) => (
-                <div key={label} className="flex justify-between gap-6 py-2.5">
-                  <dt className="shrink-0 text-ink-3">{label}</dt>
-                  <dd className="text-right font-medium text-ink">{value}</dd>
-                </div>
-              ))}
-              {detailTx.itemsSummary && (
-                <div className="space-y-1.5 py-3">
-                  <dt className="inline-flex items-center gap-1.5 text-ink-3">
-                    <Receipt className="h-4 w-4" aria-hidden="true" />
-                    Barang di struk
-                  </dt>
-                  <dd className="rounded-lg bg-sunken p-3 leading-relaxed text-ink-2">
-                    {detailTx.itemsSummary}
-                  </dd>
-                </div>
-              )}
-            </dl>
-
-            <div className="flex justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const { id } = detailTx;
-                  setDetailTx(null);
-                  onDelete(id);
-                }}
-                className={`${btnQuiet} hover:bg-out-soft hover:text-out`}
-              >
-                <Trash2 className="h-4 w-4" />
-                Hapus
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = detailTx;
-                  setDetailTx(null);
-                  onEdit(target);
-                }}
-                className={btnPrimary}
-              >
-                <Pencil className="h-4 w-4" />
-                Ubah transaksi
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

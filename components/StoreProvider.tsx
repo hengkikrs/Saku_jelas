@@ -42,7 +42,8 @@ import {
   createSeedWealth,
 } from '@/lib/seed-data';
 import { getCurrentMonthKey } from '@/lib/finance-utils';
-import { decodeLocation, encodeLocation, isValidPoint } from '@/lib/geo';
+import { cleanRegion, decodeLocation, encodeLocation, isValidPoint } from '@/lib/geo';
+import { listPhotoIds, putPhoto, removePhoto } from '@/lib/photos';
 
 // Awalan lama "sakujelas" dipertahankan agar catatan lokal pengguna tidak hilang
 const LOCAL_TX_KEY = 'sakujelas_local_transactions_v1';
@@ -51,6 +52,9 @@ const LOCAL_GOAL_KEY = 'sakujelas_local_goals_v1';
 // Aset dan utang belum punya tempat di aturan Firestore, jadi selalu disimpan di perangkat
 const wealthKey = (uid: string | null) => `cuanchill_wealth_v1_${uid ?? 'local'}`;
 const EMPTY_WEALTH: WealthData = { openingBalance: 0, items: [] };
+
+/** undefined: foto tidak diubah, null: dihapus, Blob: foto baru */
+export type PhotoChange = Blob | null | undefined;
 
 interface StoreContextValue {
   mode: 'local' | 'cloud';
@@ -61,10 +65,13 @@ interface StoreContextValue {
   goals: GoalItem[];
   wealth: WealthData;
   saveWealth: (next: WealthData) => void;
-  addTransaction: (input: Omit<TransactionItem, 'id' | 'ownerId'>) => Promise<void>;
+  /** Id transaksi yang punya foto di perangkat ini; angkanya berubah saat fotonya diganti */
+  photos: Record<string, number>;
+  addTransaction: (input: Omit<TransactionItem, 'id' | 'ownerId'>, photo?: PhotoChange) => Promise<void>;
   updateTransaction: (
     id: string,
-    input: Partial<Omit<TransactionItem, 'id' | 'ownerId'>>
+    input: Partial<Omit<TransactionItem, 'id' | 'ownerId'>>,
+    photo?: PhotoChange
   ) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   upsertBudget: (category: ExpenseCategory, limitAmount: number, month?: string) => Promise<void>;
@@ -100,9 +107,13 @@ function clampAmount(val: number, allowZero = false): number {
   return Math.max(1, Math.min(BLUEPRINT_LIMITS.amountMax, n));
 }
 
-/** Titik GPS hanya ikut bila lengkap dan masuk akal. */
-function pickPoint(input: { lat?: number; lng?: number }): { lat?: number; lng?: number } {
-  return isValidPoint(input.lat, input.lng) ? { lat: input.lat, lng: input.lng } : {};
+/** Titik GPS hanya ikut bila lengkap dan masuk akal; wilayah kosong tidak disimpan. */
+function pickPlace(input: Partial<TransactionItem>): Pick<TransactionItem, 'lat' | 'lng' | 'region'> {
+  const region = cleanRegion(input.region ?? '');
+  return {
+    ...(region ? { region } : {}),
+    ...(isValidPoint(input.lat, input.lng) ? { lat: input.lat, lng: input.lng } : {}),
+  };
 }
 
 function loadWealth(uid: string | null): WealthData {
@@ -150,8 +161,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [wealth, setWealth] = useState<WealthData>(EMPTY_WEALTH);
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<Record<string, number>>({});
 
   const mode: 'local' | 'cloud' = uid ? 'cloud' : 'local';
+
+  useEffect(() => {
+    let active = true;
+    void listPhotoIds().then((ids) => {
+      if (active) setPhotos((prev) => ({ ...Object.fromEntries(ids.map((id) => [id, 1])), ...prev }));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  /** Transaksinya sudah tersimpan saat ini dipanggil, jadi kegagalan foto cukup diberitahukan. */
+  const changePhoto = useCallback(async (id: string, photo: PhotoChange) => {
+    if (photo === undefined) return;
+    try {
+      if (photo) await putPhoto(id, photo);
+      else await removePhoto(id);
+      setPhotos((prev) => {
+        const next = { ...prev };
+        if (photo) next[id] = (prev[id] ?? 0) + 1;
+        else delete next[id];
+        return next;
+      });
+    } catch {
+      if (photo) setSyncError('Transaksi tersimpan, tetapi fotonya tidak bisa disimpan di perangkat ini.');
+    }
+  }, []);
 
   // Persist local mode mutations
   const persistLocal = useCallback(
@@ -327,7 +366,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [authReady, uid, user]);
 
   const addTransaction = useCallback(
-    async (input: Omit<TransactionItem, 'id' | 'ownerId'>) => {
+    async (input: Omit<TransactionItem, 'id' | 'ownerId'>, photo?: PhotoChange) => {
       setSyncError(null);
       const id = makeId('tx');
       const ownerId = uid ?? 'demo-local';
@@ -347,7 +386,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         notes: clampString(input.notes, BLUEPRINT_LIMITS.notesMax),
         receiptSource: input.receiptSource ?? 'manual',
         itemsSummary: clampString(input.itemsSummary, BLUEPRINT_LIMITS.itemsSummaryMax),
-        ...pickPoint(input),
+        ...pickPlace(input),
       };
 
       if (uid) {
@@ -360,7 +399,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           amount: payload.amount,
           category: payload.category,
           paymentMethod: payload.paymentMethod,
-          location: encodeLocation(payload.location, payload.lat, payload.lng),
+          location: encodeLocation(payload.location, payload.lat, payload.lng, payload.region),
           district: payload.district,
           date: payload.date,
           time: payload.time,
@@ -379,14 +418,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         persistLocal(next);
         return next;
       });
+      if (photo) await changePhoto(id, photo);
     },
-    [uid, persistLocal]
+    [uid, persistLocal, changePhoto]
   );
 
   const updateTransaction = useCallback(
     async (
       id: string,
-      input: Partial<Omit<TransactionItem, 'id' | 'ownerId'>>
+      input: Partial<Omit<TransactionItem, 'id' | 'ownerId'>>,
+      photo?: PhotoChange
     ) => {
       setSyncError(null);
       const existing = transactions.find((t) => t.id === id);
@@ -429,11 +470,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? clampString(input.itemsSummary, BLUEPRINT_LIMITS.itemsSummaryMax)
             : existing.itemsSummary,
       };
-      // Form selalu mengirim lat dan lng; undefined berarti titiknya dihapus pengguna
+      // Form selalu mengirim lat, lng, dan region; undefined berarti dihapus pengguna
       if ('lat' in input) {
         delete updated.lat;
         delete updated.lng;
-        Object.assign(updated, pickPoint(input));
+        delete updated.region;
+        Object.assign(updated, pickPlace(input));
       }
 
       if (uid) {
@@ -445,7 +487,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           amount: updated.amount,
           category: updated.category,
           paymentMethod: updated.paymentMethod,
-          location: encodeLocation(updated.location, updated.lat, updated.lng),
+          location: encodeLocation(updated.location, updated.lat, updated.lng, updated.region),
           district: updated.district,
           date: updated.date,
           time: updated.time,
@@ -463,8 +505,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         persistLocal(next);
         return next;
       });
+      await changePhoto(id, photo);
     },
-    [uid, transactions, persistLocal]
+    [uid, transactions, persistLocal, changePhoto]
   );
 
   const deleteTransaction = useCallback(
@@ -481,8 +524,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         persistLocal(next);
         return next;
       });
+      if (photos[id]) await changePhoto(id, null);
     },
-    [uid, persistLocal]
+    [uid, persistLocal, photos, changePhoto]
   );
 
   const upsertBudget = useCallback(
@@ -710,12 +754,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const tx = sortTx(createSeedTransactions('demo-local'));
     const b = createSeedBudgets('demo-local');
     const g = createSeedGoals('demo-local');
+    for (const t of transactions) {
+      if (photos[t.id]) void changePhoto(t.id, null);
+    }
     setTransactions(tx);
     setBudgets(b);
     setGoals(g);
     persistLocal(tx, b, g);
     saveWealth(createSeedWealth());
-  }, [uid, persistLocal, saveWealth]);
+  }, [uid, transactions, photos, changePhoto, persistLocal, saveWealth]);
 
   const clearSyncError = useCallback(() => setSyncError(null), []);
 
@@ -725,6 +772,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       loading,
       syncError,
       transactions,
+      photos,
       budgets,
       goals,
       wealth,
@@ -746,6 +794,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       loading,
       syncError,
       transactions,
+      photos,
       budgets,
       goals,
       wealth,

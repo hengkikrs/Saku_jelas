@@ -14,23 +14,24 @@ import {
 } from 'lucide-react';
 import {
   BLUEPRINT_LIMITS,
-  DISTRICTS,
   EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
-  type District,
   type ExpenseCategory,
   type OcrReceiptResult,
   type PaymentMethod,
   type TransactionItem,
 } from '@/lib/types';
 import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
-import type { GeoPoint } from '@/lib/geo';
-import { LocationField } from './LocationField';
+import { shrinkPhoto } from '@/lib/photos';
+import { Ikon } from './Ikon';
+import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
+import type { PhotoChange } from './StoreProvider';
 import { Card, SectionHeading, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
 
 interface OcrScannerViewProps {
   onSaveTransaction: (
-    data: Omit<TransactionItem, 'id' | 'ownerId'>
+    data: Omit<TransactionItem, 'id' | 'ownerId'>,
+    photo?: PhotoChange
   ) => Promise<void>;
 }
 
@@ -83,23 +84,23 @@ export function OcrScannerView({
   const [total, setTotal] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('Makanan & Minuman');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('QRIS');
-  const [location, setLocation] = useState('');
-  const [district, setDistrict] = useState<District>('Jakarta Selatan');
+  const [place, setPlace] = useState<PlaceValue>(() => placeFrom());
+  const [receipt, setReceipt] = useState<Blob | null>(null);
+  const [keepPhoto, setKeepPhoto] = useState(true);
   const [date, setDate] = useState(getTodayDateStr());
   const [time, setTime] = useState('12:00');
   const [notes, setNotes] = useState('');
-  const [point, setPoint] = useState<GeoPoint | null>(null);
 
   const applyOcrData = (data: OcrReceiptResult) => {
     setOcrResult(data);
-    setPoint(null);
     setMerchant(data.merchant);
     setTitle(data.title);
     setTotal(String(data.total || ''));
     setCategory(data.category);
     setPaymentMethod(data.paymentMethod);
-    setLocation(data.location || data.address || '');
-    setDistrict(data.district);
+    // Alamat di struk lebih tepat daripada nama jalan dari GPS, jadi dianggap diketik
+    const read = placeFrom({ location: data.location || data.address || '', district: data.district });
+    setPlace({ ...read, regionTyped: read.region !== '' });
     setDate(data.date);
     setTime(data.time);
     setNotes(
@@ -164,6 +165,7 @@ export function OcrScannerView({
     });
 
     try {
+      setReceipt(await shrinkPhoto(file).catch(() => null));
       const base64 = await blobToBase64(file);
       await runOcr(base64, file.type as 'image/jpeg' | 'image/png' | 'image/webp');
     } catch {
@@ -183,6 +185,7 @@ export function OcrScannerView({
       const res = await fetch(url);
       if (!res.ok) throw new Error('Sample image unavailable');
       const blob = await res.blob();
+      setReceipt(await shrinkPhoto(blob).catch(() => null));
       const base64 = await blobToBase64(blob);
       await runOcr(base64, mimeType);
     } catch {
@@ -195,6 +198,7 @@ export function OcrScannerView({
       if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
       return null;
     });
+    setReceipt(null);
     setOcrResult(null);
     setScanError(null);
     setSaveNotice(null);
@@ -226,16 +230,13 @@ export function OcrScannerView({
         amount: numericTotal,
         category,
         paymentMethod,
-        location: location.trim(),
-        district,
-        lat: point?.lat,
-        lng: point?.lng,
+        ...placeToTx(place),
         date,
         time,
         notes: notes.trim(),
         receiptSource: 'ocr',
         itemsSummary,
-      });
+      }, keepPhoto ? receipt : null);
       setSaveNotice(
         `Transaksi "${merchant.trim()}" sebesar ${formatRupiah(numericTotal)} berhasil disimpan!`
       );
@@ -299,9 +300,7 @@ export function OcrScannerView({
                   : 'border-line-strong bg-sunken'
               }`}
             >
-              <span aria-hidden="true" className="block text-6xl leading-none">
-                📸
-              </span>
+              <Ikon name="kamera" className="mx-auto h-24 w-24" />
               <div className="space-y-1">
                 <p className="text-sm font-medium text-ink">
                   Tarik foto struk ke sini
@@ -585,60 +584,30 @@ export function OcrScannerView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="ocr-district"
-                    className={labelClass}
-                  >
-                    Wilayah di peta
-                  </label>
-                  <select
-                    id="ocr-district"
-                    value={district}
-                    onChange={(e) => setDistrict(e.target.value as District)}
-                    disabled={scanning}
-                    className={fieldClass}
-                  >
-                    {DISTRICTS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="ocr-location"
-                    className={labelClass}
-                  >
-                    Alamat
-                  </label>
-                  <input
-                    id="ocr-location"
-                    type="text"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    maxLength={BLUEPRINT_LIMITS.locationMax}
-                    disabled={scanning}
-                    className={fieldClass}
-                  />
-                </div>
-              </div>
-
               {ocrResult && (
-                <LocationField
+                <PlaceFields
                   key={`${ocrResult.merchant}-${ocrResult.date}-${ocrResult.time}`}
-                  point={point}
-                  onPointChange={setPoint}
-                  auto
-                  onPlace={(place) => {
-                    // Alamat di struk lebih tepat daripada nama jalan dari GPS
-                    if (location.trim()) return;
-                    setLocation(place.label);
-                    setDistrict(place.district);
-                  }}
+                  value={place}
+                  onChange={setPlace}
+                  auto={!place.online}
+                  disabled={scanning}
                 />
+              )}
+
+              {receipt && (
+                <label className="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-line-strong bg-sunken/60 px-3.5 py-2.5 text-sm text-ink">
+                  <input
+                    type="checkbox"
+                    checked={keepPhoto}
+                    onChange={(e) => setKeepPhoto(e.target.checked)}
+                    className="h-5 w-5 shrink-0 accent-(--brand)"
+                  />
+                  <Ikon name="foto" className="h-8 w-8" />
+                  <span>
+                    <span className="font-bold">Simpan foto struknya</span>
+                    <span className="block text-xs text-ink-3">Tampil di daftar transaksi, tersimpan di perangkat ini.</span>
+                  </span>
+                </label>
               )}
 
               {/* Line items detected */}

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { CalendarDays, ChartColumn, Download, Gem, Printer, Waves } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import {
   buildTransactionsCsv,
   computeCategoryBreakdown,
@@ -14,9 +14,10 @@ import type { TransactionItem, WealthData } from '@/lib/types';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
 import { FlowCalendar } from './FlowCalendar';
+import { TitleIkon } from './Ikon';
 import { MoneySankey } from './MoneySankey';
 import { NetWorth } from './NetWorth';
-import { Card, Emoji, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSecondary } from './ui';
+import { Card, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSecondary } from './ui';
 
 interface ReportsViewProps {
   transactions: TransactionItem[];
@@ -25,6 +26,7 @@ interface ReportsViewProps {
   onSectionChange: (next: ReportSection) => void;
   wealth: WealthData;
   onWealthChange: (next: WealthData) => void;
+  onOpenDay: (date: string) => void;
 }
 
 export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth';
@@ -36,6 +38,7 @@ export function ReportsView({
   onSectionChange,
   wealth,
   onWealthChange,
+  onOpenDay,
 }: ReportsViewProps) {
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const trend = useMemo(
@@ -82,13 +85,13 @@ export function ReportsView({
         onChange={onSectionChange}
         className="no-print"
         options={[
-          { id: 'summary', label: 'Ringkasan', icon: ChartColumn },
-          { id: 'calendar', label: 'Kalender', icon: CalendarDays },
-          { id: 'flow', label: 'Aliran uang', icon: Waves },
-          { id: 'worth', label: 'Kekayaan bersih', icon: Gem },
+          { id: 'summary', label: 'Ringkasan', icon: 'grafik' },
+          { id: 'calendar', label: 'Kalender', icon: 'kalender' },
+          { id: 'flow', label: 'Aliran uang', icon: 'ombak' },
+          { id: 'worth', label: 'Kekayaan bersih', icon: 'permata' },
         ]}
       />
-      {section === 'calendar' && <FlowCalendar transactions={allTransactions} />}
+      {section === 'calendar' && <FlowCalendar transactions={allTransactions} onOpenDay={onOpenDay} />}
       {section === 'flow' && <MoneySankey transactions={transactions} />}
       {section === 'worth' && (
         <NetWorth transactions={allTransactions} wealth={wealth} onChange={onWealthChange} />
@@ -97,7 +100,7 @@ export function ReportsView({
         <>
       <Card>
         <SectionHeading
-          title={<>Ringkasan periode ini<Emoji>🧮</Emoji></>}
+          title={<>Ringkasan periode ini<TitleIkon name="hitung" /></>}
           description={`${summary.transactionCount} transaksi tercatat`}
           action={
             <div className="no-print flex flex-wrap gap-2">
@@ -128,7 +131,7 @@ export function ReportsView({
 
       <Card>
         <SectionHeading
-          title={<>Masuk dan keluar per bulan<Emoji>📊</Emoji></>}
+          title={<>Masuk dan keluar per bulan<TitleIkon name="grafik" /></>}
           description="Seluruh catatan, tidak mengikuti filter periode"
           className="mb-4"
         />
@@ -139,7 +142,7 @@ export function ReportsView({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <Card className="flex flex-col lg:col-span-7">
-          <SectionHeading title={<>Pengeluaran per kategori<Emoji>🍩</Emoji></>} className="mb-5" />
+          <SectionHeading title={<>Pengeluaran per kategori<TitleIkon name="donat" /></>} className="mb-5" />
           {categories.length === 0 ? (
             <p className="py-8 text-center text-sm text-ink-3">
               Belum ada pengeluaran pada periode ini.
@@ -150,7 +153,7 @@ export function ReportsView({
         </Card>
 
         <Card className="lg:col-span-5">
-          <SectionHeading title={<>Metode pembayaran<Emoji>💳</Emoji></>} className="mb-5" />
+          <SectionHeading title={<>Metode pembayaran<TitleIkon name="kartu" /></>} className="mb-5" />
           {methods.length === 0 ? (
             <p className="py-8 text-center text-sm text-ink-3">
               Belum ada pembayaran pada periode ini.

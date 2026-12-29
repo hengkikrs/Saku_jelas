@@ -1,14 +1,14 @@
+import { regionOf } from './geo';
 import {
-  DISTRICTS,
-  EXPENSE_CATEGORIES,
+  ALL_CATEGORIES,
   PAYMENT_METHODS,
   type BudgetItem,
   type Category,
   type District,
-  type ExpenseCategory,
   type PaymentMethod,
   type PeriodFilter,
   type TransactionItem,
+  type TransactionType,
 } from './types';
 
 export function formatRupiah(amount: number, compact = false): string {
@@ -87,11 +87,12 @@ export function filterByPeriod(
     ? new Date(`${referenceDateStr}T23:59:59`)
     : new Date();
 
-  const days = period === '1m' ? 30 : 90;
-  const start = new Date(ref.getTime() - days * 24 * 60 * 60 * 1000);
-  const startStr = getTodayDateStr(start);
+  // "1 hari" adalah hari ini saja, "7 hari" adalah hari ini dan enam hari sebelumnya
+  const days = { '1d': 0, '7d': 6, '1m': 30, '3m': 90 }[period];
+  const start = getTodayDateStr(new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - days));
+  const end = days < 30 ? getTodayDateStr(ref) : '9999-12-31';
 
-  return transactions.filter((t) => t.date >= startStr);
+  return transactions.filter((t) => t.date >= start && t.date <= end);
 }
 
 export interface FinancialSummary {
@@ -103,7 +104,7 @@ export interface FinancialSummary {
   expenseCount: number;
   avgDailyExpense: number;
   topCategory: { category: Category; amount: number } | null;
-  topDistrict: { district: District; amount: number; count: number } | null;
+  topDistrict: { district: string; amount: number; count: number } | null;
   topMerchant: { merchant: string; amount: number; count: number } | null;
 }
 
@@ -113,7 +114,7 @@ export function computeSummary(transactions: TransactionItem[]): FinancialSummar
   let expenseCount = 0;
 
   const byCat = new Map<Category, number>();
-  const byDistrict = new Map<District, { amount: number; count: number }>();
+  const byDistrict = new Map<string, { amount: number; count: number }>();
   const byMerchant = new Map<string, { amount: number; count: number }>();
   const activeDates = new Set<string>();
 
@@ -125,8 +126,9 @@ export function computeSummary(transactions: TransactionItem[]): FinancialSummar
       totalExpense += t.amount;
       expenseCount += 1;
       byCat.set(t.category, (byCat.get(t.category) ?? 0) + t.amount);
-      const prevD = byDistrict.get(t.district) ?? { amount: 0, count: 0 };
-      byDistrict.set(t.district, {
+      const region = regionOf(t);
+      const prevD = byDistrict.get(region) ?? { amount: 0, count: 0 };
+      byDistrict.set(region, {
         amount: prevD.amount + t.amount,
         count: prevD.count + 1,
       });
@@ -238,121 +240,29 @@ export function computeCategoryBreakdown(
     .sort((a, b) => b.amount - a.amount);
 }
 
-export interface DistrictHeatmapItem {
-  district: District;
+export interface RegionHeatmapItem {
+  region: string;
   amount: number;
   count: number;
   intensity: number; // 0..1
-  topMerchant: string;
 }
 
-export function computeDistrictHeatmap(
-  transactions: TransactionItem[]
-): DistrictHeatmapItem[] {
-  const expenses = transactions.filter((t) => t.type === 'expense');
-  const stats = new Map<
-    District,
-    { amount: number; count: number; merchants: Map<string, number> }
-  >();
-
-  for (const d of DISTRICTS) {
-    stats.set(d, { amount: 0, count: 0, merchants: new Map() });
-  }
-
-  for (const t of expenses) {
-    const bucket = stats.get(t.district) ?? {
-      amount: 0,
-      count: 0,
-      merchants: new Map<string, number>(),
-    };
-    bucket.amount += t.amount;
-    bucket.count += 1;
-    bucket.merchants.set(t.merchant, (bucket.merchants.get(t.merchant) ?? 0) + t.amount);
-    stats.set(t.district, bucket);
-  }
-
-  let maxAmount = 0;
-  for (const s of stats.values()) {
-    if (s.amount > maxAmount) maxAmount = s.amount;
-  }
-
-  return DISTRICTS.map((district) => {
-    const s = stats.get(district)!;
-    let topMerchant = '-';
-    let topMerchantVal = 0;
-    for (const [m, val] of s.merchants.entries()) {
-      if (val > topMerchantVal) {
-        topMerchantVal = val;
-        topMerchant = m;
-      }
-    }
-    return {
-      district,
-      amount: s.amount,
-      count: s.count,
-      intensity: maxAmount > 0 ? s.amount / maxAmount : 0,
-      topMerchant,
-    };
-  }).sort((a, b) => b.amount - a.amount);
-}
-
-export interface CalendarHeatmapDay {
-  date: string;
-  amount: number;
-  count: number;
-  level: 0 | 1 | 2 | 3 | 4;
-}
-
-export function computeCalendarHeatmap(
+/** Wilayah yang ada di catatan, urut dari jumlah uang terbesar. */
+export function computeRegionHeatmap(
   transactions: TransactionItem[],
-  days = 84,
-  endDateStr?: string
-): CalendarHeatmapDay[] {
-  const expenses = transactions.filter((t) => t.type === 'expense');
-  const byDate = new Map<string, { amount: number; count: number }>();
-
-  for (const t of expenses) {
-    const prev = byDate.get(t.date) ?? { amount: 0, count: 0 };
-    byDate.set(t.date, { amount: prev.amount + t.amount, count: prev.count + 1 });
+  type: TransactionType = 'expense'
+): RegionHeatmapItem[] {
+  const stats = new Map<string, { amount: number; count: number }>();
+  for (const t of transactions) {
+    if (t.type !== type) continue;
+    const region = regionOf(t);
+    const prev = stats.get(region) ?? { amount: 0, count: 0 };
+    stats.set(region, { amount: prev.amount + t.amount, count: prev.count + 1 });
   }
-
-  const end = endDateStr ? new Date(`${endDateStr}T12:00:00`) : new Date();
-  const list: { date: string; amount: number; count: number }[] = [];
-
-  for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(end.getTime() - i * 24 * 60 * 60 * 1000);
-    const key = getTodayDateStr(d);
-    const val = byDate.get(key) ?? { amount: 0, count: 0 };
-    list.push({ date: key, amount: val.amount, count: val.count });
-  }
-
-  const nonZero = list.map((x) => x.amount).filter((x) => x > 0).sort((a, b) => a - b);
-  const maxAmount = nonZero[nonZero.length - 1] ?? 0;
-  const q1 = nonZero[Math.floor((nonZero.length - 1) * 0.25)] ?? 0;
-  const q2 = nonZero[Math.floor((nonZero.length - 1) * 0.5)] ?? 0;
-  const q3 = nonZero[Math.floor((nonZero.length - 1) * 0.75)] ?? 0;
-
-  return list.map((item) => {
-    let level: 0 | 1 | 2 | 3 | 4 = 0;
-    if (item.amount > 0 && maxAmount > 0) {
-      if (nonZero.length < 4) {
-        const ratio = item.amount / maxAmount;
-        if (ratio >= 0.85) level = 4;
-        else if (ratio >= 0.6) level = 3;
-        else if (ratio >= 0.35) level = 2;
-        else level = 1;
-      } else if (item.amount > q3) {
-        level = 4;
-      } else if (item.amount > q2) {
-        level = 3;
-      } else if (item.amount > q1) {
-        level = 2;
-      } else {
-        level = 1;
-      }
-    }
-    return { ...item, level };
-  });
+  const max = Math.max(0, ...[...stats.values()].map((s) => s.amount));
+  return [...stats.entries()]
+    .map(([region, s]) => ({ region, ...s, intensity: max > 0 ? s.amount / max : 0 }))
+    .sort((a, b) => b.amount - a.amount);
 }
 
 export const DAY_LABELS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'] as const;
@@ -374,13 +284,16 @@ export interface TimeHeatmapCell {
   intensity: number;
 }
 
-export function computeTimeHeatmap(transactions: TransactionItem[]): TimeHeatmapCell[] {
-  const expenses = transactions.filter((t) => t.type === 'expense');
+export function computeTimeHeatmap(
+  transactions: TransactionItem[],
+  type: TransactionType = 'expense'
+): TimeHeatmapCell[] {
+  const matching = transactions.filter((t) => t.type === type);
   const grid: { amount: number; count: number }[][] = Array.from({ length: 7 }, () =>
     Array.from({ length: HOUR_BLOCKS.length }, () => ({ amount: 0, count: 0 }))
   );
 
-  for (const t of expenses) {
+  for (const t of matching) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(t.date)) continue;
     const jsDay = new Date(`${t.date}T12:00:00`).getDay(); // 0=Sun..6=Sat
     const dayIndex = jsDay === 0 ? 6 : jsDay - 1; // 0=Mon..6=Sun
@@ -416,9 +329,10 @@ export function computeTimeHeatmap(transactions: TransactionItem[]): TimeHeatmap
 }
 
 export interface MatrixHeatmapRow {
-  category: ExpenseCategory;
+  type: TransactionType;
+  category: Category;
   cells: {
-    district: District;
+    region: string;
     amount: number;
     count: number;
     intensity: number;
@@ -426,103 +340,83 @@ export interface MatrixHeatmapRow {
   total: number;
 }
 
-export function computeCategoryDistrictMatrix(
+/** Kategori x wilayah. Skala warna uang masuk dan keluar dihitung terpisah. */
+export function computeCategoryRegionMatrix(
   transactions: TransactionItem[],
-  topDistrictsCount = 6
-): { districts: District[]; rows: MatrixHeatmapRow[] } {
-  const expenses = transactions.filter((t) => t.type === 'expense');
-  const distStats = computeDistrictHeatmap(expenses);
-  const districts = distStats
-    .filter((d) => d.amount > 0)
-    .slice(0, topDistrictsCount)
-    .map((d) => d.district);
+  topRegions = 6
+): { regions: string[]; rows: MatrixHeatmapRow[] } {
+  const share = new Map<string, number>();
+  for (const type of ['expense', 'income'] as const) {
+    for (const r of computeRegionHeatmap(transactions, type)) {
+      share.set(r.region, Math.max(share.get(r.region) ?? 0, r.intensity));
+    }
+  }
+  const regions = [...share.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, topRegions)
+    .map(([region]) => region);
 
-  const activeDistricts =
-    districts.length > 0 ? districts : (['Jakarta Selatan', 'Jakarta Pusat', 'Online & Digital'] as District[]);
-
-  let maxCell = 0;
-  const lookup = new Map<string, { amount: number; count: number }>();
-
-  for (const t of expenses) {
-    if (!activeDistricts.includes(t.district)) continue;
-    const key = `${t.category}__${t.district}`;
-    const prev = lookup.get(key) ?? { amount: 0, count: 0 };
-    const next = { amount: prev.amount + t.amount, count: prev.count + 1 };
-    lookup.set(key, next);
-    if (next.amount > maxCell) maxCell = next.amount;
+  const sums = new Map<string, { amount: number; count: number }>();
+  const totals = new Map<string, number>();
+  for (const t of transactions) {
+    const row = `${t.type}|${t.category}`;
+    totals.set(row, (totals.get(row) ?? 0) + t.amount);
+    const key = `${row}|${regionOf(t)}`;
+    const prev = sums.get(key) ?? { amount: 0, count: 0 };
+    sums.set(key, { amount: prev.amount + t.amount, count: prev.count + 1 });
   }
 
-  const rows: MatrixHeatmapRow[] = EXPENSE_CATEGORIES.map((category) => {
-    let total = 0;
-    const cells = activeDistricts.map((district) => {
-      const val = lookup.get(`${category}__${district}`) ?? { amount: 0, count: 0 };
-      total += val.amount;
-      return {
-        district,
-        amount: val.amount,
-        count: val.count,
-        intensity: maxCell > 0 ? val.amount / maxCell : 0,
-      };
-    });
-    return { category, cells, total };
-  })
-    .filter((r) => r.total > 0)
-    .sort((a, b) => b.total - a.total);
+  const rows = (['income', 'expense'] as const).flatMap((type) => {
+    const list = ALL_CATEGORIES.filter((c) => totals.has(`${type}|${c}`)).map((category) => ({
+      type,
+      category,
+      total: totals.get(`${type}|${category}`)!,
+      cells: regions.map((region) => ({
+        region,
+        intensity: 0,
+        ...(sums.get(`${type}|${category}|${region}`) ?? { amount: 0, count: 0 }),
+      })),
+    }));
+    const max = Math.max(0, ...list.flatMap((r) => r.cells.map((c) => c.amount)));
+    for (const row of list) for (const cell of row.cells) cell.intensity = max > 0 ? cell.amount / max : 0;
+    return list.sort((a, b) => b.total - a.total);
+  });
 
-  return { districts: activeDistricts, rows };
+  return { regions, rows };
 }
 
 export interface MerchantStatsItem {
+  type: TransactionType;
   merchant: string;
   amount: number;
   count: number;
-  district: District;
-  category: Category;
-  lastDate: string;
+  region: string;
   intensity: number;
 }
 
 export function computeMerchantStats(
   transactions: TransactionItem[],
+  type: TransactionType = 'expense',
   limit = 10
 ): MerchantStatsItem[] {
-  const expenses = transactions.filter((t) => t.type === 'expense');
-  const map = new Map<
-    string,
-    { amount: number; count: number; district: District; category: Category; lastDate: string }
-  >();
-
-  for (const t of expenses) {
-    const prev = map.get(t.merchant);
-    if (!prev) {
-      map.set(t.merchant, {
-        amount: t.amount,
-        count: 1,
-        district: t.district,
-        category: t.category,
-        lastDate: t.date,
-      });
-    } else {
-      map.set(t.merchant, {
-        amount: prev.amount + t.amount,
-        count: prev.count + 1,
-        district: t.date >= prev.lastDate ? t.district : prev.district,
-        category: t.category,
-        lastDate: t.date >= prev.lastDate ? t.date : prev.lastDate,
-      });
-    }
+  const map = new Map<string, { amount: number; count: number; region: string; lastDate: string }>();
+  for (const t of transactions) {
+    if (t.type !== type) continue;
+    const prev = map.get(t.merchant) ?? { amount: 0, count: 0, region: '', lastDate: '' };
+    const newer = t.date >= prev.lastDate;
+    map.set(t.merchant, {
+      amount: prev.amount + t.amount,
+      count: prev.count + 1,
+      region: newer ? regionOf(t) : prev.region,
+      lastDate: newer ? t.date : prev.lastDate,
+    });
   }
-
-  const sorted = Array.from(map.entries())
-    .map(([merchant, v]) => ({ merchant, ...v }))
+  const sorted = [...map.entries()]
+    .map(([merchant, { amount, count, region }]) => ({ type, merchant, amount, count, region }))
     .sort((a, b) => b.amount - a.amount)
     .slice(0, limit);
-
-  const maxAmount = sorted[0]?.amount ?? 0;
-  return sorted.map((s) => ({
-    ...s,
-    intensity: maxAmount > 0 ? s.amount / maxAmount : 0,
-  }));
+  const max = sorted[0]?.amount ?? 0;
+  return sorted.map((s) => ({ ...s, intensity: max > 0 ? s.amount / max : 0 }));
 }
 
 export interface PaymentMethodStat {
@@ -658,7 +552,7 @@ export function buildTransactionsCsv(transactions: TransactionItem[]): string {
     sanitizeCsvCell(t.merchant),
     sanitizeCsvCell(t.category),
     sanitizeCsvCell(t.paymentMethod),
-    sanitizeCsvCell(t.district),
+    sanitizeCsvCell(regionOf(t)),
     sanitizeCsvCell(t.location),
     sanitizeCsvCell(t.amount),
     sanitizeCsvCell(t.receiptSource),

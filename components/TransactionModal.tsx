@@ -5,19 +5,19 @@ import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BLUEPRINT_LIMITS,
-  DISTRICTS,
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
   PAYMENT_METHODS,
   type Category,
-  type District,
   type PaymentMethod,
   type TransactionItem,
   type TransactionType,
 } from '@/lib/types';
-import { getTodayDateStr, normalizeDistrict } from '@/lib/finance-utils';
-import type { GeoPoint } from '@/lib/geo';
-import { LocationField } from './LocationField';
+import { getTodayDateStr } from '@/lib/finance-utils';
+import { PhotoField } from './Photo';
+import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
+import { hasOpenSheet } from './Sheet';
+import type { PhotoChange } from './StoreProvider';
 import { IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
 
 interface TransactionModalProps {
@@ -26,7 +26,8 @@ interface TransactionModalProps {
   onClose: () => void;
   onSave: (
     data: Omit<TransactionItem, 'id' | 'ownerId'>,
-    editingId?: string
+    editingId?: string,
+    photo?: PhotoChange
   ) => Promise<void>;
 }
 
@@ -66,17 +67,8 @@ function TransactionModalInner({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     editing?.paymentMethod ?? 'QRIS'
   );
-  const [location, setLocation] = useState(editing?.location ?? '');
-  const [district, setDistrict] = useState<District>(
-    editing?.district ?? 'Jakarta Selatan'
-  );
-  const [point, setPoint] = useState<GeoPoint | null>(
-    editing?.lat !== undefined && editing.lng !== undefined
-      ? { lat: editing.lat, lng: editing.lng }
-      : null
-  );
-  // Nama tempat dari peta hanya menggantikan isian otomatis, bukan yang diketik pengguna
-  const [locationTyped, setLocationTyped] = useState(Boolean(editing?.location));
+  const [place, setPlace] = useState<PlaceValue>(() => placeFrom(editing ?? undefined));
+  const [photo, setPhoto] = useState<PhotoChange>(undefined);
   const [date, setDate] = useState(editing?.date ?? getTodayDateStr(now));
   const [time, setTime] = useState(
     editing?.time ??
@@ -95,12 +87,6 @@ function TransactionModalInner({
     if (!allowed.includes(category)) {
       setCategory(next === 'income' ? 'Gaji & Usaha' : 'Makanan & Minuman');
     }
-  };
-
-  const handleLocationBlur = () => {
-    if (!location.trim()) return;
-    const guessed = normalizeDistrict(location);
-    if (guessed !== 'Lainnya') setDistrict(guessed);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -135,17 +121,15 @@ function TransactionModalInner({
           amount: parsedAmount,
           category,
           paymentMethod,
-          location: location.trim(),
-          district,
-          lat: point?.lat,
-          lng: point?.lng,
+          ...placeToTx(place),
           date,
           time,
           notes: notes.trim(),
           receiptSource: editing?.receiptSource ?? 'manual',
           itemsSummary: editing?.itemsSummary ?? '',
         },
-        editing?.id
+        editing?.id,
+        photo
       );
       onClose();
     } catch (err) {
@@ -161,7 +145,8 @@ function TransactionModalInner({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      // Foto yang sedang dibesarkan ditutup lebih dulu
+      if (e.key === 'Escape' && !hasOpenSheet()) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -330,60 +315,9 @@ function TransactionModalInner({
                 </div>
               </div>
 
-              <LocationField
-                point={point}
-                onPointChange={setPoint}
-                auto={!editing}
-                onPlace={(place) => {
-                  if (locationTyped) return;
-                  setLocation(place.label);
-                  setDistrict(place.district);
-                }}
-              />
+              <PlaceFields value={place} onChange={setPlace} auto={!editing} />
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label
-                    htmlFor="tx-district"
-                    className={labelClass}
-                  >
-                    Wilayah di peta
-                  </label>
-                  <select
-                    id="tx-district"
-                    value={district}
-                    onChange={(e) => setDistrict(e.target.value as District)}
-                    className={fieldClass}
-                  >
-                    {DISTRICTS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label
-                    htmlFor="tx-location"
-                    className={labelClass}
-                  >
-                    Detail lokasi
-                  </label>
-                  <input
-                    id="tx-location"
-                    type="text"
-                    maxLength={BLUEPRINT_LIMITS.locationMax}
-                    value={location}
-                    onChange={(e) => {
-                      setLocation(e.target.value);
-                      setLocationTyped(e.target.value.trim() !== '');
-                    }}
-                    onBlur={handleLocationBlur}
-                    placeholder="Misal: Kemang Raya"
-                    className={fieldClass}
-                  />
-                </div>
-              </div>
+              <PhotoField value={photo} onChange={setPhoto} transactionId={editing?.id} />
 
               <div className="grid grid-cols-2 gap-4">
                 <div>

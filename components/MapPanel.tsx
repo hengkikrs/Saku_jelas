@@ -2,13 +2,22 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Flame, MapPin, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { formatRupiah } from '@/lib/finance-utils';
 import { computeMapPlaces, computeMapZones } from '@/lib/geo';
-import { EXPENSE_CATEGORIES, type TransactionItem } from '@/lib/types';
+import { ALL_CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORIES, type TransactionItem } from '@/lib/types';
+import { cn } from '@/lib/utils';
+import type { FlowFilter } from './HeatmapView';
+import { Ikon, TitleIkon } from './Ikon';
 import { Mascot } from './Mascot';
 import type { SpendingMapHandle, SpendingMapMode } from './SpendingMap';
-import { Card, Emoji, Segmented, btnSecondary, categoryStyle, fieldClass } from './ui';
+import { Card, Segmented, btnSecondary, fieldClass } from './ui';
+
+const CATEGORIES: Record<FlowFilter, readonly string[]> = {
+  all: ALL_CATEGORIES,
+  income: INCOME_CATEGORIES,
+  expense: EXPENSE_CATEGORIES,
+};
 
 const SpendingMap = dynamic(() => import('./SpendingMap'), {
   ssr: false,
@@ -24,32 +33,42 @@ export interface MapSelection {
 }
 
 interface MapPanelProps {
+  /** Sudah disaring menurut `flow` */
   transactions: TransactionItem[];
+  flow: FlowFilter;
   selectedKey: string | null;
   onSelect: (selection: MapSelection | null) => void;
   onAddNew: () => void;
 }
 
-export function MapPanel({ transactions, selectedKey, onSelect, onAddNew }: MapPanelProps) {
+export function MapPanel({ transactions, flow, selectedKey, onSelect, onAddNew }: MapPanelProps) {
   const mapRef = useRef<SpendingMapHandle>(null);
   const [layer, setLayer] = useState<SpendingMapMode>('heat');
-  const [category, setCategory] = useState('');
+  const [categoryChoice, setCategory] = useState('');
+  const category = CATEGORIES[flow].includes(categoryChoice) ? categoryChoice : '';
 
-  const { places, zones, unmapped, total, visits, priciest, count } = useMemo(() => {
-    const list = category ? transactions.filter((t) => t.category === category) : transactions;
-    const mapped = computeMapPlaces(list);
+  const { places, unmapped, zones, hottest, totals, visits, priciest } = useMemo(() => {
+    const mapped = computeMapPlaces(category ? transactions.filter((t) => t.category === category) : transactions);
+    const income = mapped.places.filter((p) => p.type === 'income');
+    const expense = mapped.places.filter((p) => p.type === 'expense');
+    const incomeZones = computeMapZones(income);
+    const expenseZones = computeMapZones(expense);
+    // Sorotan membahas pengeluaran, kecuali yang tampil hanya pemasukan
+    const main = expense.length > 0 ? expense : income;
+    const sum = (list: typeof income) => list.reduce((total, p) => total + p.amount, 0);
     return {
       ...mapped,
-      zones: computeMapZones(mapped.places),
-      total: mapped.places.reduce((sum, p) => sum + p.amount, 0),
-      visits: [...mapped.places].sort((a, b) => b.count - a.count || b.amount - a.amount)[0],
-      priciest: mapped.places[0],
-      count: mapped.places.length,
+      zones: [...expenseZones, ...incomeZones].sort((a, b) => b.share - a.share),
+      hottest: expenseZones[0] ?? incomeZones[0],
+      totals: { income: sum(income), expense: sum(expense) },
+      visits: [...main].sort((a, b) => b.count - a.count || b.amount - a.amount)[0],
+      priciest: main[0],
     };
   }, [transactions, category]);
 
-  const hottest = zones[0];
+  const cuan = hottest?.type === 'income';
   const zoneName = hottest && (hottest.places.length > 1 ? `Sekitar ${hottest.name}` : hottest.name);
+  const rank = { income: 0, expense: 0 };
   const tile = 'min-w-0 rounded-xl border-2 border-line-strong bg-sunken/70 px-3.5 py-2.5';
 
   return (
@@ -57,9 +76,11 @@ export function MapPanel({ transactions, selectedKey, onSelect, onAddNew }: MapP
       <Card className="order-2 flex flex-col gap-3.5 sm:p-5 lg:order-1">
         <div className="flex items-end justify-between gap-3 border-b-2 border-line pb-1">
           <div className="min-w-0 pb-2">
-            <h2 className="text-xl font-semibold text-ink">Zona paling membara<Emoji>🔥</Emoji></h2>
+            <h2 className="text-xl font-semibold text-ink">{cuan ? 'Zona paling cuan' : 'Zona paling membara'}<TitleIkon name={cuan ? 'cuan' : 'api'} /></h2>
             <p className="text-sm text-ink-2">
-              {hottest ? `${zoneName}, ${hottest.share}% pengeluaran di peta` : 'Belum ada pengeluaran di peta'}
+              {hottest
+                ? `${zoneName}, ${hottest.share}% ${cuan ? 'pemasukan' : 'pengeluaran'} di peta`
+                : 'Belum ada transaksi di peta'}
             </p>
           </div>
         </div>
@@ -75,9 +96,9 @@ export function MapPanel({ transactions, selectedKey, onSelect, onAddNew }: MapP
             className={`${fieldClass} font-display`}
           >
             <option value="">Semua kategori</option>
-            {EXPENSE_CATEGORIES.map((c) => (
+            {CATEGORIES[flow].map((c) => (
               <option key={c} value={c}>
-                {categoryStyle(c).emoji} {c}
+                {c}
               </option>
             ))}
           </select>
@@ -87,26 +108,36 @@ export function MapPanel({ transactions, selectedKey, onSelect, onAddNew }: MapP
             onChange={setLayer}
             className="w-full *:flex-1"
             options={[
-              { id: 'heat', label: 'Peta panas', icon: Flame },
-              { id: 'marker', label: 'Penanda toko', icon: MapPin },
+              { id: 'heat', label: 'Peta panas', icon: 'api' },
+              { id: 'marker', label: 'Penanda toko', icon: 'pin' },
             ]}
           />
         </div>
 
         <dl className="grid grid-cols-2 gap-3">
-          <div className={`${tile} col-span-2`}>
-            <dt className="text-sm text-ink-2">Total pengeluaran di peta</dt>
-            <dd className="font-display text-lg font-medium text-ink tabular-nums">
-              {formatRupiah(total)} <span className="text-ink-3">/ {count} tempat</span>
-            </dd>
-          </div>
+          {flow !== 'expense' && (
+            <div className={cn(tile, flow === 'income' && 'col-span-2')}>
+              <dt className="text-sm text-ink-2">Masuk di peta</dt>
+              <dd className="truncate font-display text-lg font-medium text-in tabular-nums">
+                + {formatRupiah(totals.income, flow === 'all')}
+              </dd>
+            </div>
+          )}
+          {flow !== 'income' && (
+            <div className={cn(tile, flow === 'expense' && 'col-span-2')}>
+              <dt className="text-sm text-ink-2">Keluar di peta</dt>
+              <dd className="truncate font-display text-lg font-medium text-out tabular-nums">
+                - {formatRupiah(totals.expense, flow === 'all')}
+              </dd>
+            </div>
+          )}
           <div className={tile}>
-            <dt className="text-sm text-ink-2">Paling sering<Emoji>☕</Emoji></dt>
+            <dt className="text-sm text-ink-2">Paling sering<TitleIkon name="kopi" /></dt>
             <dd className="truncate font-display font-medium text-ink">{visits?.merchant ?? 'Belum ada'}</dd>
-            <dd className="text-sm text-ink-3">{visits ? `${visits.count}x bayar` : 'Catat dulu, yuk'}</dd>
+            <dd className="text-sm text-ink-3">{visits ? `${visits.count}x ${cuan ? 'masuk' : 'bayar'}` : 'Catat dulu, yuk'}</dd>
           </div>
           <div className={tile}>
-            <dt className="text-sm text-ink-2">Paling mahal<Emoji>🛍️</Emoji></dt>
+            <dt className="text-sm text-ink-2">{cuan ? 'Paling besar' : 'Paling mahal'}<TitleIkon name="tas" /></dt>
             <dd className="truncate font-display font-medium text-ink">{priciest?.merchant ?? 'Belum ada'}</dd>
             <dd className="text-sm text-ink-3">{priciest ? formatRupiah(priciest.amount, true) : 'Catat dulu, yuk'}</dd>
           </div>
@@ -114,7 +145,10 @@ export function MapPanel({ transactions, selectedKey, onSelect, onAddNew }: MapP
 
         {places.length > 0 && (
           <ul className="max-h-64 min-h-40 flex-1 space-y-0.5 overflow-y-auto rounded-xl border-2 border-line-strong p-1.5 lg:basis-0">
-            {places.map((p, i) => {
+            {places.map((p) => {
+              rank[p.type] += 1;
+              const income = p.type === 'income';
+              const icon = rank[p.type] > 3 ? 'pin' : income ? 'cuan' : 'api';
               const key = `place:${p.key}`;
               const active = selectedKey === key;
               return (
@@ -126,15 +160,18 @@ export function MapPanel({ transactions, selectedKey, onSelect, onAddNew }: MapP
                       onSelect(active ? null : { key, label: p.merchant, txIds: p.txIds });
                       if (!active) mapRef.current?.flyTo(p);
                     }}
-                    className={`flex w-full items-baseline gap-2 rounded-lg px-2 py-1.5 text-left text-sm ${
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm ${
                       active ? 'bg-brand-soft' : 'hover:bg-sunken'
                     }`}
                   >
-                    <span aria-hidden="true">{i < 3 ? '🔥' : '📍'}</span>
+                    <Ikon name={icon} />
                     <span className="min-w-0 flex-1 truncate font-semibold text-ink">
                       {p.merchant} <span className="font-normal text-ink-3">({p.count}x)</span>
                     </span>
-                    <span className="shrink-0 font-bold text-ink tabular-nums">{formatRupiah(p.amount)}</span>
+                    <span className={cn('shrink-0 font-bold tabular-nums', income ? 'text-in' : 'text-out')}>
+                      {income ? '+ ' : '- '}
+                      {formatRupiah(p.amount)}
+                    </span>
                   </button>
                 </li>
               );
@@ -144,7 +181,7 @@ export function MapPanel({ transactions, selectedKey, onSelect, onAddNew }: MapP
 
         {unmapped.length > 0 && (
           <p className="text-xs text-ink-3">
-            {unmapped.length} transaksi daring atau tanpa lokasi tidak tampil di peta.
+            {unmapped.length} transaksi online atau tanpa lokasi tidak tampil di peta.
           </p>
         )}
         <button type="button" onClick={onAddNew} className={btnSecondary}>
@@ -159,13 +196,16 @@ export function MapPanel({ transactions, selectedKey, onSelect, onAddNew }: MapP
           places={places}
           zones={zones}
           mode={layer}
+          focus={hottest}
           selectedKey={selectedKey}
           onSelect={onSelect}
         />
         {hottest && (
           <div className="pointer-events-none absolute right-2 bottom-0 flex items-end gap-1 sm:right-3">
             <p className="mb-8 hidden max-w-52 rounded-2xl rounded-br-sm border-2 border-edge bg-surface px-3 py-2 text-sm leading-snug font-semibold text-ink shadow-btn sm:block">
-              Awas, daerah {hottest.name} rawan bikin dompet bocor!
+              {cuan
+                ? `Asyik, cuan paling banyak datang dari ${hottest.name}!`
+                : `Awas, daerah ${hottest.name} rawan bikin dompet bocor!`}
             </p>
             <Mascot pose="jelajah" className="h-24 sm:h-30" />
           </div>

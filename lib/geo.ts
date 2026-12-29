@@ -1,4 +1,4 @@
-import { BLUEPRINT_LIMITS, type District, type TransactionItem } from './types';
+import { BLUEPRINT_LIMITS, ONLINE_REGION, type District, type TransactionItem, type TransactionType } from './types';
 
 export interface GeoPoint {
   lat: number;
@@ -10,6 +10,8 @@ export interface GeoPoint {
  * titiknya dititipkan di ujung kolom `location` dan dipisahkan lagi saat dibaca.
  */
 const GPS_TAG = /\s*\[gps:(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)\]$/;
+const REGION_TAG = /\s*\[wil:([^\]]{1,40})\]$/;
+export const REGION_MAX = 40;
 
 export function isValidPoint(lat: unknown, lng: unknown): boolean {
   return (
@@ -22,20 +24,76 @@ export function isValidPoint(lat: unknown, lng: unknown): boolean {
   );
 }
 
-export function encodeLocation(location: string, lat?: number, lng?: number): string {
-  const text = location.replace(GPS_TAG, '').trim();
-  if (!isValidPoint(lat, lng)) return text.slice(0, BLUEPRINT_LIMITS.locationMax);
-  const tag = `[gps:${lat!.toFixed(5)},${lng!.toFixed(5)}]`;
-  return `${text.slice(0, BLUEPRINT_LIMITS.locationMax - tag.length - 1)} ${tag}`.trim();
+export function encodeLocation(location: string, lat?: number, lng?: number, region?: string): string {
+  const text = location.replace(GPS_TAG, '').replace(REGION_TAG, '').trim();
+  const tags = [
+    region ? `[wil:${cleanRegion(region)}]` : '',
+    isValidPoint(lat, lng) ? `[gps:${lat!.toFixed(5)},${lng!.toFixed(5)}]` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  if (!tags) return text.slice(0, BLUEPRINT_LIMITS.locationMax);
+  return `${text.slice(0, BLUEPRINT_LIMITS.locationMax - tags.length - 1)} ${tags}`.trim();
 }
 
-export function decodeLocation(raw: string): { location: string; lat?: number; lng?: number } {
-  const match = GPS_TAG.exec(raw);
-  if (!match) return { location: raw };
-  const lat = Number(match[1]);
-  const lng = Number(match[2]);
-  const location = raw.slice(0, match.index).trim();
-  return isValidPoint(lat, lng) ? { location, lat, lng } : { location };
+export function decodeLocation(raw: string): Pick<TransactionItem, 'location' | 'lat' | 'lng' | 'region'> {
+  const gps = GPS_TAG.exec(raw);
+  const rest = gps ? raw.slice(0, gps.index) : raw;
+  const region = REGION_TAG.exec(rest);
+  const location = region ? rest.slice(0, region.index) : rest;
+  const lat = Number(gps?.[1]);
+  const lng = Number(gps?.[2]);
+  return {
+    location: gps || region ? location.trim() : location,
+    ...(region ? { region: region[1] } : {}),
+    ...(gps && isValidPoint(lat, lng) ? { lat, lng } : {}),
+  };
+}
+
+/* ---------- Wilayah dari lokasi yang diisi ---------- */
+
+export const NO_REGION = 'Tanpa wilayah';
+
+/** "Kota Bandung" dan "Kabupaten Bandung" sama-sama ditulis "Bandung". */
+export function cleanRegion(value: string): string {
+  return value
+    .replace(/[[\]]|\b\d{5}\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(kota administrasi|kota|kabupaten|kab\.)\s+(?=\S)/i, '')
+    .slice(0, REGION_MAX)
+    .trim();
+}
+
+/**
+ * Nama daerah untuk filter dan peta. Catatan lama belum punya `region`, jadi
+ * daerahnya dibaca dari wilayah lama atau bagian terakhir alamatnya.
+ */
+export function regionOf(tx: Pick<TransactionItem, 'district' | 'location' | 'region'>): string {
+  if (tx.district === ONLINE_REGION) return ONLINE_REGION;
+  if (tx.region) return tx.region;
+  if (/depok|margonda/i.test(tx.location) && tx.district === 'Bekasi & Depok') return 'Depok';
+  if (/bekasi/i.test(tx.location) && tx.district === 'Bekasi & Depok') return 'Bekasi';
+  if (/tangerang/i.test(tx.location) && tx.district === 'Tangerang & BSD') return 'Tangerang';
+  if (tx.district !== 'Lainnya') return tx.district;
+  const last = cleanRegion(tx.location.split(',').pop() ?? '');
+  return last && !/\d|^(jl|jalan)\b/i.test(last) ? last : NO_REGION;
+}
+
+/** Wilayah yang benar-benar pernah diisi, tersering lebih dulu, lalu Online & Digital. */
+export function listRegions(transactions: TransactionItem[]): string[] {
+  const count = new Map<string, number>();
+  for (const t of transactions) {
+    const region = regionOf(t);
+    if (region !== ONLINE_REGION) count.set(region, (count.get(region) ?? 0) + 1);
+  }
+  const rank = (name: string) => (name === NO_REGION ? -1 : count.get(name)!);
+  return [...[...count.keys()].sort((a, b) => rank(b) - rank(a) || a.localeCompare(b)), ONLINE_REGION];
+}
+
+/** Padanan wilayah di daftar tetap yang diterima aturan Firestore. */
+export function districtOfRegion(region: string): District {
+  return districtFromAddress({ city: region });
 }
 
 /* ---------- Titik untuk catatan tanpa GPS ---------- */
@@ -83,19 +141,38 @@ const DISTRICT_CENTER: Partial<Record<District, [number, number]>> = {
   Surabaya: [-7.2575, 112.7521],
 };
 
+/** Kota yang berbagi satu wilayah lama atau berada di luar daftar lama. */
+const REGION_CENTER: Record<string, [number, number]> = {
+  Jakarta: [-6.1754, 106.8272],
+  Depok: [-6.4025, 106.7942],
+  Bekasi: [-6.2383, 106.9756],
+  Tangerang: [-6.1783, 106.6319],
+  'Tangerang Selatan': [-6.2886, 106.7179],
+  Bogor: [-6.595, 106.8166],
+  Yogyakarta: [-7.7956, 110.3695],
+  Sleman: [-7.7161, 110.3554],
+  Semarang: [-6.9932, 110.4203],
+  Surakarta: [-7.5755, 110.8243],
+  Malang: [-7.9666, 112.6326],
+  Denpasar: [-8.6705, 115.2126],
+  Medan: [3.5952, 98.6722],
+  Palembang: [-2.9761, 104.7754],
+  Makassar: [-5.1477, 119.4327],
+};
+
 export interface ResolvedPoint extends GeoPoint {
   /** true bila hanya titik tengah wilayah, bukan GPS atau alamat yang dikenal */
   approx: boolean;
 }
 
 export function resolvePoint(
-  tx: Pick<TransactionItem, 'lat' | 'lng' | 'location' | 'district'>
+  tx: Pick<TransactionItem, 'lat' | 'lng' | 'location' | 'district' | 'region'>
 ): ResolvedPoint | null {
   if (isValidPoint(tx.lat, tx.lng)) return { lat: tx.lat!, lng: tx.lng!, approx: false };
-  if (tx.district === 'Online & Digital') return null;
+  if (tx.district === ONLINE_REGION) return null;
   const known = KNOWN_PLACES[tx.location];
   if (known) return { lat: known[0], lng: known[1], approx: false };
-  const center = DISTRICT_CENTER[tx.district];
+  const center = (tx.region && REGION_CENTER[tx.region]) || DISTRICT_CENTER[tx.district];
   return center ? { lat: center[0], lng: center[1], approx: true } : null;
 }
 
@@ -113,6 +190,7 @@ export function distanceKm(a: GeoPoint, b: GeoPoint): number {
 
 export interface MapPlace extends ResolvedPoint {
   key: string;
+  type: TransactionType;
   merchant: string;
   category: TransactionItem['category'];
   amount: number;
@@ -120,7 +198,7 @@ export interface MapPlace extends ResolvedPoint {
   txIds: string[];
 }
 
-/** Satu penanda per toko per titik, hanya untuk pengeluaran. Urut dari yang terbesar. */
+/** Satu penanda per toko per titik, terpisah untuk uang masuk dan keluar. Urut dari yang terbesar. */
 export function computeMapPlaces(transactions: TransactionItem[]): {
   places: MapPlace[];
   unmapped: TransactionItem[];
@@ -128,14 +206,13 @@ export function computeMapPlaces(transactions: TransactionItem[]): {
   const map = new Map<string, MapPlace>();
   const unmapped: TransactionItem[] = [];
   for (const t of transactions) {
-    if (t.type !== 'expense') continue;
     const point = resolvePoint(t);
     if (!point) {
       unmapped.push(t);
       continue;
     }
     // Tiga desimal kira-kira 110 m: cukup untuk menyatukan toko yang sama walau GPS bergeser
-    const key = `${t.merchant.toLowerCase()}@${point.lat.toFixed(3)},${point.lng.toFixed(3)}`;
+    const key = `${t.type === 'income' ? '+' : ''}${t.merchant.toLowerCase()}@${point.lat.toFixed(3)},${point.lng.toFixed(3)}`;
     const place = map.get(key);
     if (place) {
       place.amount += t.amount;
@@ -145,6 +222,7 @@ export function computeMapPlaces(transactions: TransactionItem[]): {
       map.set(key, {
         ...point,
         key,
+        type: t.type,
         merchant: t.merchant,
         category: t.category,
         amount: t.amount,
@@ -157,18 +235,19 @@ export function computeMapPlaces(transactions: TransactionItem[]): {
 }
 
 export interface MapZone extends GeoPoint {
+  type: TransactionType;
   name: string;
   amount: number;
   count: number;
   /** 0..1 terhadap zona terbesar */
   intensity: number;
-  /** persen dari seluruh pengeluaran yang ada di peta */
+  /** persen dari seluruh uang sejenis (masuk atau keluar) yang ada di peta */
   share: number;
   places: MapPlace[];
   txIds: string[];
 }
 
-/** Menggabungkan tempat yang berdekatan menjadi zona, dimulai dari tempat terbesar. */
+/** Menggabungkan tempat sejenis yang berdekatan menjadi zona, dimulai dari tempat terbesar. */
 export function computeMapZones(places: MapPlace[], radiusKm = 1.6): MapZone[] {
   const total = places.reduce((sum, p) => sum + p.amount, 0);
   const groups: MapPlace[][] = [];
@@ -183,6 +262,7 @@ export function computeMapZones(places: MapPlace[], radiusKm = 1.6): MapZone[] {
       const weigh = (pick: (p: MapPlace) => number) =>
         group.reduce((sum, p) => sum + pick(p) * p.amount, 0) / amount;
       return {
+        type: group[0].type,
         name: group[0].merchant,
         lat: weigh((p) => p.lat),
         lng: weigh((p) => p.lng),
@@ -208,7 +288,7 @@ export function nearbyPlaces(places: MapPlace[], zone: MapZone | undefined, km =
 
 export interface PlaceName {
   label: string;
-  district: District;
+  region: string;
 }
 
 interface NominatimAddress {
@@ -233,11 +313,20 @@ export function districtFromAddress(address: NominatimAddress): District {
   return 'Lainnya';
 }
 
+/** Kota atau kabupaten; di Jakarta dipakai kota administrasinya. */
+export function regionFromAddress(address: NominatimAddress): string {
+  const jakarta = [address.city, address.city_district, address.county].find((v) =>
+    /^(kota administrasi )?jakarta (selatan|pusat|barat|timur|utara)$/i.test(v ?? '')
+  );
+  return cleanRegion(
+    jakarta || address.city || address.county || address.town || address.municipality || address.state || ''
+  );
+}
+
 export function labelFromAddress(address: NominatimAddress, name = ''): string {
   const spot = name || address.amenity || address.shop || address.building || address.road || '';
   const area = address.suburb || address.village || address.neighbourhood || address.city_district || '';
-  const city = address.city || address.town || address.county || address.state || '';
-  return [...new Set([spot, area, city].filter(Boolean))].join(', ');
+  return [...new Set([spot, area, regionFromAddress(address)].filter(Boolean))].join(', ');
 }
 
 /** Satu permintaan per tindakan pengguna, sesuai aturan pemakaian Nominatim. */
@@ -250,12 +339,21 @@ export async function describePoint(point: GeoPoint, signal?: AbortSignal): Prom
       zoom: '18',
       'accept-language': 'id',
     });
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`, { signal });
+    const url = `https://nominatim.openstreetmap.org/reverse?${params}`;
+    // Layanan gratis ini kadang sibuk atau lambat: tunggu 6 detik, lalu coba sekali lagi
+    const ask = () =>
+      fetch(url, { signal: AbortSignal.any([AbortSignal.timeout(6000), ...(signal ? [signal] : [])]) });
+    let res = await ask().catch(() => null);
+    if (!res?.ok) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (signal?.aborted) return null;
+      res = await ask();
+    }
     if (!res.ok) return null;
     const data = (await res.json()) as { name?: string; address?: NominatimAddress };
     if (!data.address) return null;
     const label = labelFromAddress(data.address, data.name).slice(0, 120);
-    return label ? { label, district: districtFromAddress(data.address) } : null;
+    return label ? { label, region: regionFromAddress(data.address) } : null;
   } catch {
     return null;
   }

@@ -1,0 +1,77 @@
+'use client';
+
+import React from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { formatDateId } from '@/lib/finance-utils';
+import { regionOf } from '@/lib/geo';
+import type { TransactionItem } from '@/lib/types';
+import { usePhotoUrl } from './Photo';
+import { CategoryIcon, IconButton, SignedAmount } from './ui';
+
+/** Foto transaksi dengan ikon kategori di sudutnya, atau ikon kategori saja bila tidak ada foto. */
+export function TransactionThumb({ tx }: { tx: TransactionItem }) {
+  const url = usePhotoUrl(tx.id);
+  if (!url) return <CategoryIcon category={tx.category} />;
+  return (
+    <span className="relative h-11 w-11 shrink-0">
+      {/* eslint-disable-next-line @next/next/no-img-element -- foto pengguna dari perangkat (blob:) */}
+      <img src={url} alt="" className="h-full w-full rounded-xl border-2 border-line-strong object-cover" />
+      <CategoryIcon category={tx.category} className="absolute -right-1.5 -bottom-1.5 h-6 w-6 rounded-lg border" />
+    </span>
+  );
+}
+
+/** Satu baris transaksi, dipakai di Ringkasan, Peta, rincian tanggal, dan Transaksi versi ponsel. */
+export function TransactionRow({
+  tx,
+  onOpen,
+  onEdit,
+  onDelete,
+  showDate = true,
+}: {
+  tx: TransactionItem;
+  onOpen: (tx: TransactionItem) => void;
+  onEdit?: (tx: TransactionItem) => void;
+  onDelete?: (id: string) => void;
+  showDate?: boolean;
+}) {
+  return (
+    <li className="flex items-center gap-2 px-4 py-3 transition-colors hover:bg-sunken sm:px-6">
+      <button
+        type="button"
+        onClick={() => onOpen(tx)}
+        aria-label={`Lihat rincian ${tx.merchant}`}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+      >
+        <TransactionThumb tx={tx} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-display text-base font-medium text-ink">{tx.merchant}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-ink-3">
+            {showDate ? formatDateId(tx.date) : tx.time}, {regionOf(tx)}
+            {tx.receiptSource === 'ocr' && ', dari struk'}
+          </span>
+        </span>
+        <SignedAmount tx={tx} className="text-sm" />
+      </button>
+      {(onEdit || onDelete) && (
+        <span className="-mr-2 flex shrink-0">
+          {onEdit && (
+            <IconButton aria-label={`Ubah transaksi ${tx.merchant}`} onClick={() => onEdit(tx)}>
+              <Pencil className="h-4 w-4" />
+            </IconButton>
+          )}
+          {onDelete && (
+            <IconButton
+              tone="danger"
+              aria-label={`Hapus transaksi ${tx.merchant}`}
+              onClick={() => onDelete(tx.id)}
+              className="hidden sm:inline-flex"
+            >
+              <Trash2 className="h-4 w-4" />
+            </IconButton>
+          )}
+        </span>
+      )}
+    </li>
+  );
+}

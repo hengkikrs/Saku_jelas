@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import { Crosshair, Loader2, Map as MapIcon, X } from 'lucide-react';
 import { describePoint, type GeoPoint, type PlaceName } from '@/lib/geo';
 import { lastPoint, locateDevice, rememberPoint } from '@/lib/geolocate';
+import { Ikon } from './Ikon';
 import { IconButton, linkButton } from './ui';
 
 const MapPicker = dynamic(() => import('./MapPicker'), {
@@ -42,6 +43,7 @@ export function LocationField({ point, onPointChange, onPlace, auto = false }: L
     const place = await describePoint(next, controller.signal);
     if (controller.signal.aborted) return;
     if (place) callbacks.current.onPlace(place);
+    else setMessage('Titiknya tersimpan, tetapi nama tempatnya belum terbaca. Ketik wilayahnya di bawah.');
     setStatus('idle');
   }, []);
 
@@ -74,7 +76,7 @@ export function LocationField({ point, onPointChange, onPlace, auto = false }: L
   return (
     <div className="overflow-hidden rounded-xl border-2 border-line-strong bg-sunken/60">
       <div className="flex items-start gap-2.5 px-3.5 py-2.5">
-        <span aria-hidden="true" className="text-xl leading-7">📍</span>
+        <Ikon name="pin" className="-ml-1 h-10 w-10" />
         <div className="min-w-0 flex-1" aria-live="polite">
           <p className="text-sm font-bold text-ink">
             {locating ? 'Membaca lokasi HP...' : point ? 'Titik lokasi tersimpan' : 'Belum ada titik lokasi'}
@@ -82,7 +84,7 @@ export function LocationField({ point, onPointChange, onPlace, auto = false }: L
           <p className="text-xs text-ink-3">
             {locating
               ? 'Izinkan akses lokasi bila diminta.'
-              : message ?? (point ? 'Ketuk peta untuk memindahkan titik.' : 'Dipakai untuk peta pengeluaran Anda.')}
+              : message ?? (point ? 'Ketuk peta untuk memindahkan titik.' : 'Dipakai untuk peta dan nama wilayahnya.')}
           </p>
           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
             <button
