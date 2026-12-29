@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { cn } from '@/lib/utils';
+import { accountOf, transferLabel } from '@/lib/accounts';
+import { cn, downloadText } from '@/lib/utils';
 import {
   Download,
   Pencil,
@@ -15,8 +16,8 @@ import {
   formatRupiah,
 } from '@/lib/finance-utils';
 import { listRegions, regionOf } from '@/lib/geo';
-import { ALL_CATEGORIES, type TransactionItem } from '@/lib/types';
-import { TransactionRow, TransactionThumb } from './TransactionRow';
+import { ALL_CATEGORIES, type AccountItem, type TransactionItem, type TransferItem } from '@/lib/types';
+import { TransactionRow, TransactionThumb, TransferRow } from './TransactionRow';
 import {
   Card,
   IconButton,
@@ -33,6 +34,14 @@ interface TransactionsViewProps {
   transactions: TransactionItem[];
   /** Seluruh catatan, supaya pilihan wilayah tidak berubah-ubah mengikuti periode */
   allTransactions: TransactionItem[];
+  /** Transfer pada periode yang sama */
+  transfers: TransferItem[];
+  accounts: AccountItem[];
+  /** 'all' atau id akun; disimpan di luar supaya bisa dibuka dari halaman Akun */
+  accountChoice: string;
+  onAccountChoice: (id: string) => void;
+  onEditTransfer: (transfer: TransferItem) => void;
+  onDeleteTransfer: (id: string) => void;
   onAddNew: () => void;
   onOpen: (tx: TransactionItem) => void;
   onEdit: (tx: TransactionItem) => void;
@@ -42,18 +51,27 @@ interface TransactionsViewProps {
 export function TransactionsView({
   transactions,
   allTransactions,
+  transfers,
+  accounts,
+  accountChoice,
+  onAccountChoice,
+  onEditTransfer,
+  onDeleteTransfer,
   onAddNew,
   onOpen,
   onEdit,
   onDelete,
 }: TransactionsViewProps) {
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income'>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income' | 'transfer'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [regionChoice, setRegionChoice] = useState<string>('all');
   const regions = useMemo(() => listRegions(allTransactions), [allTransactions]);
   // Wilayah yang catatan terakhirnya dihapus tidak boleh menyembunyikan semua transaksi
   const regionFilter = regions.includes(regionChoice) ? regionChoice : 'all';
+
+  // Akun yang sudah dihapus tidak boleh menyembunyikan semua catatan
+  const accountFilter = accounts.some((a) => a.id === accountChoice) ? accountChoice : 'all';
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -61,13 +79,29 @@ export function TransactionsView({
       if (typeFilter !== 'all' && t.type !== typeFilter) return false;
       if (categoryFilter !== 'all' && t.category !== categoryFilter) return false;
       if (regionFilter !== 'all' && regionOf(t) !== regionFilter) return false;
+      if (accountFilter !== 'all' && accountOf(t, accounts)?.id !== accountFilter) return false;
       if (q) {
         const hay = `${t.title} ${t.merchant} ${t.location} ${regionOf(t)} ${t.category} ${t.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [transactions, search, typeFilter, categoryFilter, regionFilter]);
+  }, [transactions, search, typeFilter, categoryFilter, regionFilter, accountFilter, accounts]);
+
+  // Transfer tidak punya kategori dan wilayah, jadi hilang saat salah satunya disaring
+  const shownTransfers = useMemo(() => {
+    if ((typeFilter !== 'all' && typeFilter !== 'transfer') || categoryFilter !== 'all' || regionFilter !== 'all') return [];
+    const q = search.trim().toLowerCase();
+    return transfers.filter(
+      (t) =>
+        (accountFilter === 'all' || t.from === accountFilter || t.to === accountFilter) &&
+        (!q || `transfer ${transferLabel(t, accounts)} ${t.notes}`.toLowerCase().includes(q))
+    );
+  }, [transfers, search, typeFilter, categoryFilter, regionFilter, accountFilter, accounts]);
+  const transferTotal = shownTransfers.reduce(
+    (sum, t) => sum + (accountFilter === t.from ? -t.amount : t.amount),
+    0
+  );
 
   const filteredTotal = useMemo(() => {
     let inc = 0;
@@ -81,46 +115,47 @@ export function TransactionsView({
 
   const typeCounts = useMemo(() => {
     const income = transactions.filter((t) => t.type === 'income').length;
-    return { all: transactions.length, income, expense: transactions.length - income };
-  }, [transactions]);
+    return {
+      all: transactions.length + transfers.length,
+      income,
+      expense: transactions.length - income,
+      transfer: transfers.length,
+    };
+  }, [transactions, transfers]);
 
-  // Dikelompokkan per tanggal; urutannya mengikuti `filtered`
+  // Dikelompokkan per tanggal, terbaru di atas
   const groupedByDate = useMemo(() => {
     const groups = new Map<
       string,
-      { date: string; items: TransactionItem[]; inc: number; exp: number }
+      { date: string; items: TransactionItem[]; transfers: TransferItem[]; inc: number; exp: number }
     >();
+    const groupOf = (date: string) => {
+      const group = groups.get(date) ?? { date, items: [], transfers: [], inc: 0, exp: 0 };
+      groups.set(date, group);
+      return group;
+    };
     for (const t of filtered) {
-      const group = groups.get(t.date) ?? { date: t.date, items: [], inc: 0, exp: 0 };
+      const group = groupOf(t.date);
       group.items.push(t);
       if (t.type === 'income') group.inc += t.amount;
       else group.exp += t.amount;
-      groups.set(t.date, group);
     }
-    return Array.from(groups.values());
-  }, [filtered]);
+    for (const t of shownTransfers) groupOf(t.date).transfers.push(t);
+    return [...groups.values()].sort((a, b) => b.date.localeCompare(a.date));
+  }, [filtered, shownTransfers]);
 
   const hasFilter =
-    Boolean(search) || typeFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all';
+    Boolean(search) || typeFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || accountFilter !== 'all';
 
-  const handleExportCsv = () => {
-    const csv = buildTransactionsCsv(filtered);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cuanchill-transaksi-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
+  const handleExportCsv = () =>
+    downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(filtered, accounts, shownTransfers));
 
   const resetFilters = () => {
     setSearch('');
     setTypeFilter('all');
     setCategoryFilter('all');
     setRegionChoice('all');
+    onAccountChoice('all');
   };
 
   return (
@@ -142,6 +177,21 @@ export function TransactionsView({
             />
           </div>
           <div className="grid grid-cols-2 gap-2 sm:flex">
+            {accounts.length > 1 && (
+              <select
+                value={accountFilter}
+                onChange={(e) => onAccountChoice(e.target.value)}
+                aria-label="Filter akun"
+                className={cn(fieldClass, 'px-2 max-sm:col-span-2 sm:w-auto sm:px-3')}
+              >
+                <option value="all">Semua akun</option>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
@@ -179,6 +229,9 @@ export function TransactionsView({
               { id: 'all', label: 'Semua', count: typeCounts.all },
               { id: 'expense', label: 'Keluar', count: typeCounts.expense, dot: 'var(--out-fill)' },
               { id: 'income', label: 'Masuk', count: typeCounts.income, dot: 'var(--good-fill)' },
+              ...(typeCounts.transfer > 0
+                ? [{ id: 'transfer' as const, label: 'Transfer', count: typeCounts.transfer, dot: '#7fb0bd' }]
+                : []),
             ]}
           />
           {hasFilter && (
@@ -190,7 +243,7 @@ export function TransactionsView({
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_290px]">
-      {filtered.length === 0 ? (
+      {groupedByDate.length === 0 ? (
         <Card className="space-y-4 py-12 text-center">
           <div className="space-y-1">
             <p className="font-bold text-ink">Tidak ada transaksi yang cocok</p>
@@ -210,7 +263,7 @@ export function TransactionsView({
         </Card>
       ) : (
         <div className="space-y-4">
-          {groupedByDate.map(({ date, items, inc, exp }) => (
+          {groupedByDate.map(({ date, items, transfers: moved, inc, exp }) => (
             <Card
               key={date}
               aria-label={formatDateId(date, 'long')}
@@ -258,6 +311,7 @@ export function TransactionsView({
                       <span className="block truncate">{regionOf(tx)}</span>
                       <span className="block truncate text-[13px] text-ink-3">
                         {tx.paymentMethod}
+                        {accounts.length > 1 && `, ${accountOf(tx, accounts)?.name}`}
                       </span>
                     </span>
                     <span className="min-w-28 text-right">
@@ -279,6 +333,21 @@ export function TransactionsView({
                   </li>
                 ))}
               </ul>
+              {moved.length > 0 && (
+                <ul className={cn('divide-y divide-line', items.length > 0 && 'border-t border-line')}>
+                  {moved.map((t) => (
+                    <TransferRow
+                      key={t.id}
+                      transfer={t}
+                      accounts={accounts}
+                      side={accountFilter}
+                      showDate={false}
+                      onEdit={onEditTransfer}
+                      onDelete={onDeleteTransfer}
+                    />
+                  ))}
+                </ul>
+              )}
             </Card>
           ))}
         </div>
@@ -308,6 +377,14 @@ export function TransactionsView({
                   <Pill tone="warn">{formatRupiah(filteredTotal.inc - filteredTotal.exp)}</Pill>
                 </dd>
               </div>
+              {shownTransfers.length > 0 && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-ink-2">Transfer</dt>
+                  <dd>
+                    <Pill tone="plain">{formatRupiah(transferTotal)}</Pill>
+                  </dd>
+                </div>
+              )}
             </dl>
           </Card>
           <button type="button" onClick={handleExportCsv} className={`${btnSecondary} w-full`}>

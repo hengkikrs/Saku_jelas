@@ -2,11 +2,12 @@
 
 import React from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { formatDateId } from '@/lib/finance-utils';
+import { transferLabel } from '@/lib/accounts';
+import { formatDateId, formatRupiah } from '@/lib/finance-utils';
 import { regionOf } from '@/lib/geo';
-import type { TransactionItem } from '@/lib/types';
+import type { AccountItem, TransactionItem, TransferItem } from '@/lib/types';
 import { usePhotoUrl } from './Photo';
-import { CategoryIcon, IconButton, SignedAmount } from './ui';
+import { CategoryIcon, IconButton, SignedAmount, TintIcon } from './ui';
 
 /** Foto transaksi dengan ikon kategori di sudutnya, atau ikon kategori saja bila tidak ada foto. */
 export function TransactionThumb({ tx }: { tx: TransactionItem }) {
@@ -72,6 +73,56 @@ export function TransactionRow({
           )}
         </span>
       )}
+    </li>
+  );
+}
+
+/** Transfer antar akun. Dengan `side`, nominalnya diberi tanda dari sudut pandang akun itu. */
+export function TransferRow({
+  transfer,
+  accounts,
+  onEdit,
+  onDelete,
+  side,
+  showDate = true,
+}: {
+  transfer: TransferItem;
+  accounts: AccountItem[];
+  onEdit: (transfer: TransferItem) => void;
+  onDelete: (id: string) => void;
+  side?: string;
+  showDate?: boolean;
+}) {
+  const label = transferLabel(transfer, accounts);
+  const sign = side === transfer.to ? '+ ' : side === transfer.from ? '- ' : '';
+  return (
+    <li className="flex items-center gap-2 px-4 py-3 transition-colors hover:bg-sunken sm:px-6">
+      <button
+        type="button"
+        onClick={() => onEdit(transfer)}
+        aria-label={`Ubah transfer ${label}`}
+        className="flex min-w-0 flex-1 items-center gap-3 text-left"
+      >
+        <TintIcon color="#7fb0bd" icon="transfer" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-display text-base font-medium text-ink">{label}</span>
+          <span className="mt-0.5 block truncate text-[13px] text-ink-3">
+            {showDate ? formatDateId(transfer.date) : transfer.time}, {transfer.notes || 'transfer antar akun'}
+          </span>
+        </span>
+        <span className="text-sm font-extrabold whitespace-nowrap text-ink tabular-nums">
+          {sign}
+          {formatRupiah(transfer.amount)}
+        </span>
+      </button>
+      <IconButton
+        tone="danger"
+        aria-label={`Hapus transfer ${label}`}
+        onClick={() => onDelete(transfer.id)}
+        className="-mr-2"
+      >
+        <Trash2 className="h-4 w-4" />
+      </IconButton>
     </li>
   );
 }

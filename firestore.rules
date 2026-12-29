@@ -179,7 +179,27 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Daftar akun, transfer, aset, dan utang disimpan sebagai satu teks JSON per pengguna
+    function isValidWealth(data, userId) {
+      return data.keys().hasAll(['ownerId', 'payload', 'savedAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'payload', 'savedAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
+        && data.payload is string && data.payload.size() >= 2 && data.payload.size() <= 500000
+        && data.savedAt is int && data.savedAt > 0
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
     match /users/{userId} {
+      // Owner-isolated accounts, transfers, assets and debts (single document 'data')
+      match /wealth/{wealthId} {
+        allow get: if isOwner(userId) && isValidId(userId) && wealthId == 'data';
+        allow create, update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId) && wealthId == 'data'
+          && isValidWealth(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(userId) && wealthId == 'data';
+      }
+
       // Owner-isolated profile (single document 'info')
       match /profile/{profileId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(profileId) && profileId == 'info';

@@ -5,13 +5,19 @@ import { useCapy, type Capy } from '@/lib/capy';
 import type { Category } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-/** Ikon kecil bergambar kapibara di public/ikon, masing-masing versi laki-laki dan perempuan. */
-export type IkonName =
-  | 'makan' | 'belanja' | 'transport' | 'tagihan' | 'sehat' | 'hiburan' | 'didik' | 'rumah'
-  | 'gaji' | 'investasi' | 'lain'
-  | 'beranda' | 'catat' | 'peta' | 'kamera' | 'target' | 'grafik'
-  | 'api' | 'cuan' | 'donat' | 'pin' | 'kopi' | 'tas' | 'dompet' | 'celeng' | 'ombak'
-  | 'permata' | 'hitung' | 'kartu' | 'kalender' | 'foto' | 'kepala' | 'jam' | 'online';
+/** Benda saja: tab, kategori, dan judul bagian. Satu gambar untuk semua pengguna di public/ikon/benda. */
+const OBJECTS = [
+  'makan', 'belanja', 'transport', 'tagihan', 'sehat', 'hiburan', 'didik', 'rumah', 'gaji', 'investasi', 'lain',
+  'beranda', 'catat', 'peta', 'kamera', 'target', 'grafik', 'kartu',
+  'kalender', 'jam', 'donat', 'dompet', 'tas', 'celeng', 'ombak', 'permata', 'hitung',
+  'bank', 'ponsel', 'transfer',
+] as const;
+type ObjectIkon = (typeof OBJECTS)[number];
+
+/** Ikon bergambar kapibara di public/ikon/l (laki-laki) dan public/ikon/p (perempuan). */
+type CapyIkon = 'api' | 'cuan' | 'pin' | 'kopi' | 'foto' | 'kepala' | 'online';
+
+export type IkonName = ObjectIkon | CapyIkon;
 
 /* Satu gambar dan satu warna tetap per kategori di semua halaman */
 const CATEGORY_STYLE: Record<Category, { color: string; icon: IkonName }> = {
@@ -32,7 +38,9 @@ export function categoryStyle(category: Category) {
   return CATEGORY_STYLE[category] ?? CATEGORY_STYLE.Lainnya;
 }
 
-export const ikonSrc = (name: IkonName, capy: Capy) => `/ikon/${capy}/${name}.svg`;
+const isObject = (name: IkonName): name is ObjectIkon => (OBJECTS as readonly string[]).includes(name);
+
+export const ikonSrc = (name: IkonName, capy: Capy) => `/ikon/${isObject(name) ? 'benda' : capy}/${name}.svg`;
 
 /** Gambar hiasan: teks di sebelahnya yang dibacakan pembaca layar. Ukuran lewat className. */
 export function Ikon({ name, className }: { name: IkonName; className?: string }) {
@@ -40,7 +48,7 @@ export function Ikon({ name, className }: { name: IkonName; className?: string }
   return (
     // eslint-disable-next-line @next/next/no-img-element -- SVG kecil statis
     <img
-      src={capy && ikonSrc(name, capy)}
+      src={isObject(name) ? ikonSrc(name, 'l') : capy && ikonSrc(name, capy)}
       width={40}
       height={40}
       alt=""

@@ -168,7 +168,11 @@ test('sankey seimbang saat surplus maupun defisit', () => {
 
 test('kekayaan bersih mengikuti transaksi dan riwayat nilai', () => {
   const wealth: WealthData = {
-    openingBalance: 1000,
+    accounts: [
+      { id: 'utama', name: 'Cash', kind: 'cash', holder: '', number: '', opening: 300 },
+      { id: 'bri', name: 'BRI', kind: 'bank', holder: '', number: '', opening: 700 },
+    ],
+    transfers: [{ id: 'f', from: 'bri', to: 'utama', amount: 200, date: '2026-12-01', time: '10:00', notes: '' }],
     items: [
       { id: 'a', name: 'Dana', kind: 'asset', values: [{ date: '2026-10-05', value: 500 }, { date: '2026-12-05', value: 800 }] },
       { id: 'd', name: 'Utang', kind: 'debt', values: [{ date: '2026-10-05', value: 300 }] },

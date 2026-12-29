@@ -1,15 +1,23 @@
+import { accountOf, transferLabel } from './accounts';
+import { getTodayDateStr } from './dates';
 import { regionOf } from './geo';
 import {
   ALL_CATEGORIES,
+  EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
+  type AccountItem,
   type BudgetItem,
   type Category,
   type District,
+  type ExpenseCategory,
   type PaymentMethod,
   type PeriodFilter,
   type TransactionItem,
   type TransactionType,
+  type TransferItem,
 } from './types';
+
+export { getTodayDateStr };
 
 export function formatRupiah(amount: number, compact = false): string {
   const safeAmount = Number.isFinite(amount) ? amount : 0;
@@ -69,18 +77,11 @@ export function getCurrentMonthKey(refDate = new Date()): string {
   return `${y}-${m}`;
 }
 
-export function getTodayDateStr(refDate = new Date()): string {
-  const y = refDate.getFullYear();
-  const m = String(refDate.getMonth() + 1).padStart(2, '0');
-  const d = String(refDate.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function filterByPeriod(
-  transactions: TransactionItem[],
+export function filterByPeriod<T extends { date: string }>(
+  transactions: T[],
   period: PeriodFilter,
   referenceDateStr?: string
-): TransactionItem[] {
+): T[] {
   if (period === 'all') return transactions;
 
   const ref = referenceDateStr
@@ -460,6 +461,17 @@ export interface BudgetStatus {
   status: 'safe' | 'warning' | 'exceeded';
 }
 
+/** Batas yang berlaku pada bulan itu: tanpa batas baru, batas terakhir sebelumnya tetap dipakai. */
+export function budgetsForMonth(budgets: BudgetItem[], monthKey: string): BudgetItem[] {
+  const latest = new Map<string, BudgetItem>();
+  for (const b of budgets) {
+    if (b.month > monthKey) continue;
+    const prev = latest.get(b.category);
+    if (!prev || b.month >= prev.month) latest.set(b.category, b);
+  }
+  return [...latest.values()];
+}
+
 export function computeBudgetStatuses(
   budgets: BudgetItem[],
   transactions: TransactionItem[],
@@ -472,8 +484,7 @@ export function computeBudgetStatuses(
     spentByCategory.set(t.category, (spentByCategory.get(t.category) ?? 0) + t.amount);
   }
 
-  return budgets
-    .filter((b) => b.month === monthKey || !b.month)
+  return budgetsForMonth(budgets, monthKey)
     .map((budget) => {
       const spent = spentByCategory.get(budget.category) ?? 0;
       const remaining = budget.limitAmount - spent;
@@ -484,6 +495,35 @@ export function computeBudgetStatuses(
       return { budget, spent, remaining, percentage, status };
     })
     .sort((a, b) => b.percentage - a.percentage);
+}
+
+export interface BudgetOverview {
+  statuses: BudgetStatus[];
+  /** Kategori yang sudah dibelanjakan tetapi belum punya batas, terbesar lebih dulu */
+  unbudgeted: { category: ExpenseCategory; spent: number }[];
+  totalLimit: number;
+  /** Semua pengeluaran bulan itu, termasuk kategori tanpa batas */
+  totalSpent: number;
+  remaining: number;
+}
+
+export function computeBudgetOverview(
+  budgets: BudgetItem[],
+  transactions: TransactionItem[],
+  monthKey: string
+): BudgetOverview {
+  const statuses = computeBudgetStatuses(budgets, transactions, monthKey);
+  const month = transactions.filter((t) => t.type === 'expense' && getMonthKey(t.date) === monthKey);
+  const unbudgeted = EXPENSE_CATEGORIES.filter((c) => !statuses.some((s) => s.budget.category === c))
+    .map((category) => ({
+      category,
+      spent: month.reduce((sum, t) => (t.category === category ? sum + t.amount : sum), 0),
+    }))
+    .filter((c) => c.spent > 0)
+    .sort((a, b) => b.spent - a.spent);
+  const totalLimit = statuses.reduce((sum, s) => sum + s.budget.limitAmount, 0);
+  const totalSpent = month.reduce((sum, t) => sum + t.amount, 0);
+  return { statuses, unbudgeted, totalLimit, totalSpent, remaining: totalLimit - totalSpent };
 }
 
 export function normalizeDistrict(raw: string): District {
@@ -528,7 +568,12 @@ export function sanitizeCsvCell(value: string | number): string {
   return `"${trimmed}"`;
 }
 
-export function buildTransactionsCsv(transactions: TransactionItem[]): string {
+/** `accounts` menambah kolom Akun; `transfers` ditulis sebagai baris bertipe Transfer. */
+export function buildTransactionsCsv(
+  transactions: TransactionItem[],
+  accounts: AccountItem[] = [],
+  transfers: TransferItem[] = []
+): string {
   const headers = [
     'Tanggal',
     'Jam',
@@ -537,6 +582,7 @@ export function buildTransactionsCsv(transactions: TransactionItem[]): string {
     'Merchant',
     'Kategori',
     'Metode Pembayaran',
+    'Akun',
     'Wilayah',
     'Lokasi',
     'Nominal (IDR)',
@@ -544,20 +590,35 @@ export function buildTransactionsCsv(transactions: TransactionItem[]): string {
     'Catatan',
     'Rincian Item',
   ];
-  const rows = transactions.map((t) => [
-    sanitizeCsvCell(t.date),
-    sanitizeCsvCell(t.time),
-    sanitizeCsvCell(t.type === 'income' ? 'Pemasukan' : 'Pengeluaran'),
-    sanitizeCsvCell(t.title),
-    sanitizeCsvCell(t.merchant),
-    sanitizeCsvCell(t.category),
-    sanitizeCsvCell(t.paymentMethod),
-    sanitizeCsvCell(regionOf(t)),
-    sanitizeCsvCell(t.location),
-    sanitizeCsvCell(t.amount),
-    sanitizeCsvCell(t.receiptSource),
-    sanitizeCsvCell(t.notes),
-    sanitizeCsvCell(t.itemsSummary),
-  ]);
-  return [headers.map(sanitizeCsvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
+  const rows = [
+    ...transactions.map((t) => [
+      t.date,
+      t.time,
+      t.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
+      t.title,
+      t.merchant,
+      t.category,
+      t.paymentMethod,
+      accountOf(t, accounts)?.name ?? '',
+      regionOf(t),
+      t.location,
+      t.amount,
+      t.receiptSource,
+      t.notes,
+      t.itemsSummary,
+    ]),
+    ...transfers.map((t) => [
+      t.date,
+      t.time,
+      'Transfer',
+      'Transfer antar akun',
+      transferLabel(t, accounts),
+      '', '', '', '', '',
+      t.amount,
+      '',
+      t.notes,
+      '',
+    ]),
+  ].sort((a, b) => `${b[0]} ${b[1]}`.localeCompare(`${a[0]} ${a[1]}`));
+  return [headers, ...rows].map((row) => row.map(sanitizeCsvCell).join(',')).join('\n');
 }

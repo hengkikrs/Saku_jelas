@@ -23,9 +23,11 @@ import {
 } from '@/lib/types';
 import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
 import { shrinkPhoto } from '@/lib/photos';
+import { ACCOUNT_KINDS, MAIN_ACCOUNT } from '@/lib/accounts';
+import { AccountSelect } from './AccountSelect';
 import { Ikon } from './Ikon';
 import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
-import type { PhotoChange } from './StoreProvider';
+import { useStore, type PhotoChange } from './StoreProvider';
 import { Card, SectionHeading, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
 
 interface OcrScannerViewProps {
@@ -84,6 +86,8 @@ export function OcrScannerView({
   const [total, setTotal] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('Makanan & Minuman');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('QRIS');
+  const { accounts } = useStore().wealth;
+  const [accountId, setAccountId] = useState(MAIN_ACCOUNT);
   const [place, setPlace] = useState<PlaceValue>(() => placeFrom());
   const [receipt, setReceipt] = useState<Blob | null>(null);
   const [keepPhoto, setKeepPhoto] = useState(true);
@@ -98,6 +102,8 @@ export function OcrScannerView({
     setTotal(String(data.total || ''));
     setCategory(data.category);
     setPaymentMethod(data.paymentMethod);
+    // Tebakan awal: akun yang jenisnya cocok dengan metode bayar di struk
+    setAccountId((accounts.find((a) => ACCOUNT_KINDS[a.kind].method === data.paymentMethod) ?? accounts[0]).id);
     // Alamat di struk lebih tepat daripada nama jalan dari GPS, jadi dianggap diketik
     const read = placeFrom({ location: data.location || data.address || '', district: data.district });
     setPlace({ ...read, regionTyped: read.region !== '' });
@@ -230,6 +236,7 @@ export function OcrScannerView({
         amount: numericTotal,
         category,
         paymentMethod,
+        accountId: accountId === MAIN_ACCOUNT ? undefined : accountId,
         ...placeToTx(place),
         date,
         time,
@@ -583,6 +590,14 @@ export function OcrScannerView({
                   </select>
                 </div>
               </div>
+
+              <AccountSelect
+                id="ocr-account"
+                label="Bayar dari akun"
+                value={accountId}
+                onChange={setAccountId}
+                disabled={scanning}
+              />
 
               {ocrResult && (
                 <PlaceFields

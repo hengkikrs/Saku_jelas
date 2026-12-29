@@ -2,28 +2,40 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { LogIn, LogOut, Menu, Moon, Plus, RotateCcw, Sun, X } from 'lucide-react';
+import { Menu, Moon, Plus, Sun, X } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
-import { useStore, type PhotoChange } from './StoreProvider';
+import { useStore, type PhotoChange, type TransferInput } from './StoreProvider';
 import { OverviewView } from './OverviewView';
 import { TransactionsView } from './TransactionsView';
 import { HeatmapView } from './HeatmapView';
 import { OcrScannerView } from './OcrScannerView';
 import { BudgetsView } from './BudgetsView';
 import { ReportsView, type ReportSection } from './ReportsView';
+import { AccountsView } from './AccountsView';
+import { ProfileView } from './ProfileView';
+import { GoogleButton } from './GoogleButton';
 import { CapyDialog } from './CapyDialog';
-import { Ikon, type IkonName } from './Ikon';
-import { SuccessDialog, type SavedTransaction } from './SuccessDialog';
+import { Ikon, categoryStyle, type IkonName } from './Ikon';
+import { SuccessDialog, type SavedRecord } from './SuccessDialog';
 import { TransactionModal } from './TransactionModal';
 import { DaySheet, TransactionDetail } from './TransactionSheets';
 import { Doodles, LogoMark, Mascot, type MascotPose } from './Mascot';
-import { IconButton, Segmented, btnPrimary, btnSecondary, linkButton } from './ui';
+import { IconButton, Segmented, btnPrimary, linkButton } from './ui';
 import { useCapyChoice } from '@/lib/capy';
+import { transferLabel } from '@/lib/accounts';
 import { primeCheer } from '@/lib/cheer';
 import { filterByPeriod } from '@/lib/finance-utils';
-import type { AppTab, PeriodFilter, TransactionItem } from '@/lib/types';
+import type { AppTab, PeriodFilter, TransactionItem, TransferItem } from '@/lib/types';
 
-const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; icon: IkonName }[] = [
+interface NavItem {
+  id: AppTab;
+  label: string;
+  shortLabel: string;
+  icon: IkonName;
+}
+
+/** Enam halaman ini juga menjadi bilah bawah di ponsel */
+const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Ringkasan', shortLabel: 'Ringkasan', icon: 'beranda' },
   { id: 'transactions', label: 'Transaksi', shortLabel: 'Transaksi', icon: 'catat' },
   { id: 'heatmap', label: 'Peta Masuk & Keluar', shortLabel: 'Peta', icon: 'peta' },
@@ -31,6 +43,8 @@ const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; icon: IkonName
   { id: 'budgets', label: 'Anggaran', shortLabel: 'Anggaran', icon: 'target' },
   { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: 'grafik' },
 ];
+const ACCOUNTS_ITEM: NavItem = { id: 'accounts', label: 'Akun & Transfer', shortLabel: 'Akun', icon: 'kartu' };
+const PROFILE_ITEM: NavItem = { id: 'profile', label: 'Profil', shortLabel: 'Profil', icon: 'kepala' };
 
 const PAGES: Record<AppTab, { title: string; subtitle: string; pose?: MascotPose }> = {
   // Ringkasan memakai kapibara di kartu saldonya sendiri
@@ -60,6 +74,16 @@ const PAGES: Record<AppTab, { title: string; subtitle: string; pose?: MascotPose
     subtitle: 'Pantau ke mana saja uang Anda mengalir.',
     pose: 'raja',
   },
+  accounts: {
+    title: 'Akun & Transfer',
+    subtitle: 'Uang Anda di bank, e-wallet, dan dompet.',
+    pose: 'investasi',
+  },
+  profile: {
+    title: 'Profil Saya',
+    subtitle: 'Identitas, cadangan, dan pengaturan data Anda.',
+    pose: 'santai',
+  },
 };
 
 function Wordmark({ className = '' }: { className?: string }) {
@@ -72,8 +96,7 @@ function Wordmark({ className = '' }: { className?: string }) {
 }
 
 export function AppShell() {
-  const { user, authReady, authError, signingIn, signInWithGoogle, logOut, clearAuthError } =
-    useFirebaseAuth();
+  const { user, authReady, authError, clearAuthError } = useFirebaseAuth();
   const {
     mode,
     loading,
@@ -91,8 +114,13 @@ export function AppShell() {
     addGoal,
     updateGoalAmount,
     deleteGoal,
-    importDemoToCloud,
-    resetLocalDemo,
+    saveTransfer,
+    deleteTransfer,
+    demo,
+    profile,
+    resetData,
+    deviceCount,
+    copyDeviceData,
     clearSyncError,
   } = useStore();
 
@@ -104,7 +132,10 @@ export function AppShell() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [saved, setSaved] = useState<SavedTransaction | null>(null);
+  const [transfer, setTransfer] = useState<TransferItem | { from?: string } | null>(null);
+  const [accountChoice, setAccountChoice] = useState('all');
+  const [resetOpen, setResetOpen] = useState(false);
+  const [saved, setSaved] = useState<SavedRecord | null>(null);
   const [dayOpen, setDayOpen] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [capyOpen, setCapyOpen] = useState(false);
@@ -154,12 +185,54 @@ export function AppShell() {
     [transactions, period]
   );
 
+  const periodTransfers = useMemo(() => filterByPeriod(wealth.transfers, period), [wealth.transfers, period]);
+
+  // Pesan login muncul di atas halaman, jadi harus terlihat walau tombolnya ditekan dari bawah
+  useEffect(() => {
+    if (authError) window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [authError]);
+
+  const openTab = (tab: AppTab) => {
+    setActiveTab(tab);
+    window.scrollTo({ top: 0 });
+  };
+
   const handleOpenAdd = () => {
     // Gambar popup diunduh lebih dulu supaya langsung muncul saat data tersimpan
     new Image().src = `/stiker/${capyChoice ?? 'l'}/gajian-lompat.webp`;
     setSaved(null);
     setEditingTx(null);
+    setTransfer(null);
     setModalOpen(true);
+  };
+
+  /** Tanpa data: transfer baru */
+  const handleOpenTransfer = (next: TransferItem | { from?: string } = {}) => {
+    if (!('id' in next)) handleOpenAdd();
+    setEditingTx(null);
+    setTransfer(next);
+    setModalOpen(true);
+  };
+
+  const handleSaveTransfer = (data: TransferInput, editingId?: string) => {
+    primeCheer();
+    saveTransfer(data, editingId);
+    if (editingId) {
+      showToast('Perubahan transfer berhasil disimpan.');
+      return;
+    }
+    setSaved({
+      icon: 'transfer',
+      title: transferLabel(data, wealth.accounts),
+      amount: data.amount,
+      type: 'transfer',
+      note: data.notes || 'Transfer antar akun',
+    });
+  };
+
+  const handleDeleteTransfer = (id: string) => {
+    deleteTransfer(id);
+    showToast('Transfer dihapus.');
   };
 
   const handleOpenDetail = (tx: TransactionItem) => setDetailId(tx.id);
@@ -168,13 +241,20 @@ export function AppShell() {
     setDetailId(null);
     setDayOpen(null);
     setEditingTx(tx);
+    setTransfer(null);
     setModalOpen(true);
   };
 
   const saveNew = async (data: Omit<TransactionItem, 'id' | 'ownerId'>, photo?: PhotoChange) => {
     primeCheer();
     await addTransaction(data, photo);
-    setSaved(data);
+    setSaved({
+      icon: categoryStyle(data.category).icon,
+      title: data.merchant,
+      amount: data.amount,
+      type: data.type,
+      note: data.location,
+    });
   };
   const closeSaved = useCallback(() => setSaved(null), []);
 
@@ -191,19 +271,20 @@ export function AppShell() {
     }
   };
 
-  const handleDeleteTx = async (id: string) => {
-    await deleteTransaction(id);
-    showToast('Transaksi dihapus.');
+  /** Kegagalan jaringan diberitahukan, bukan hilang diam-diam. */
+  const attempt = async (job: Promise<unknown>, done: string) => {
+    try {
+      await job;
+      showToast(done);
+    } catch {
+      showToast('Belum berhasil. Periksa koneksi internet, lalu coba lagi.');
+    }
   };
+  const handleDeleteTx = (id: string) => void attempt(deleteTransaction(id), 'Transaksi dihapus.');
 
   const page = PAGES[activeTab];
-  const userName = user?.displayName || user?.email || 'Pengguna';
-  const handleResetDemo = () => {
-    resetLocalDemo();
-    showToast('Data contoh lokal dikembalikan.');
-  };
-
-  const isCloudEmpty = mode === 'cloud' && !loading && transactions.length === 0;
+  const userName = profile.username || user?.email || 'Pengguna';
+  const isEmpty = !loading && transactions.length === 0;
 
   return (
     <div className="relative isolate min-h-screen bg-canvas text-ink">
@@ -214,7 +295,7 @@ export function AppShell() {
         <div className="mx-auto flex max-w-[1240px] items-center">
           <button
             type="button"
-            onClick={() => setActiveTab('overview')}
+            onClick={() => openTab('overview')}
             aria-label="CuanChill, ke Ringkasan"
             className="relative z-10 flex h-[84px] shrink-0 items-center gap-3 rounded-2xl border-2 border-brand-strong bg-brand px-4 shadow-card"
           >
@@ -227,13 +308,13 @@ export function AppShell() {
 
           <div className="-ml-1 flex h-[74px] min-w-0 flex-1 items-center gap-3 rounded-r-2xl border-2 border-edge bg-surface pr-3.5 pl-4 shadow-card">
             <nav aria-label="Navigasi utama" className="flex min-w-0 flex-1 items-center gap-1 xl:gap-1.5">
-              {NAV_ITEMS.map((item) => {
+              {[...NAV_ITEMS, ACCOUNTS_ITEM].map((item) => {
                 const active = activeTab === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => openTab(item.id)}
                     aria-current={active ? 'page' : undefined}
                     className={`flex min-w-0 flex-col items-center rounded-xl border-2 px-2 pt-0.5 pb-1 font-display text-sm leading-tight whitespace-nowrap transition-colors xl:px-3 ${
                       active
@@ -261,37 +342,20 @@ export function AppShell() {
               >
                 {darkMode ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
               </IconButton>
-              <IconButton aria-label="Ganti kapibara" title="Ganti kapibara" onClick={() => setCapyOpen(true)}>
-                <Ikon name="kepala" className="h-9 w-9" />
-              </IconButton>
-              {authReady && user ? (
-                <>
-                  <span
-                    title={userName}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-cta-edge bg-cta font-display font-medium text-on-tint"
-                  >
-                    <span className="sr-only">Masuk sebagai {userName}</span>
-                    <span aria-hidden="true">{userName.slice(0, 1).toUpperCase()}</span>
-                  </span>
-                  <IconButton
-                    aria-label="Keluar dari akun"
-                    title="Keluar dari akun"
-                    onClick={() => void logOut()}
-                  >
-                    <LogOut className="h-[18px] w-[18px]" />
-                  </IconButton>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  disabled={signingIn}
-                  onClick={() => void signInWithGoogle()}
-                  title="Masuk dengan Google"
-                  className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 font-display text-[15px] whitespace-nowrap text-ink hover:bg-sunken disabled:opacity-60"
-                >
-                  <LogIn className="h-4 w-4" aria-hidden="true" />
-                  {signingIn ? 'Sebentar...' : 'Masuk'}
-                </button>
+              <button
+                type="button"
+                onClick={() => openTab('profile')}
+                aria-current={activeTab === 'profile' ? 'page' : undefined}
+                title={user ? `Profil ${userName}` : 'Profil'}
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 transition-colors ${
+                  activeTab === 'profile' ? 'border-cta-edge bg-cta' : 'border-line-strong bg-sunken hover:border-edge'
+                }`}
+              >
+                <span className="sr-only">{user ? `Profil, masuk sebagai ${userName}` : 'Profil'}</span>
+                <Ikon name="kepala" className="h-8 w-8" />
+              </button>
+              {authReady && !user && (
+                <GoogleButton className="ml-1 gap-1.5 px-2.5 py-1.5 shadow-none">Masuk</GoogleButton>
               )}
             </div>
           </div>
@@ -312,14 +376,21 @@ export function AppShell() {
           <LogoMark className="h-11 w-11 shrink-0" />
           <Wordmark className="ml-1 text-xl" />
         </div>
-        <button
-          type="button"
-          onClick={handleOpenAdd}
-          className={`${btnPrimary} px-3 py-1.5 shadow-none`}
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Catat
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={handleOpenAdd} className={`${btnPrimary} px-3 py-1.5 shadow-none`}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Catat
+          </button>
+          <button
+            type="button"
+            onClick={() => openTab('profile')}
+            aria-label="Profil"
+            aria-current={activeTab === 'profile' ? 'page' : undefined}
+            className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-cta-edge bg-[#fbeecb]"
+          >
+            <Ikon name="kepala" className="h-8 w-8" />
+          </button>
+        </div>
       </header>
 
       {/* Mobile Drawer */}
@@ -354,15 +425,15 @@ export function AppShell() {
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              <nav className="flex-1 py-4 space-y-1">
-                {NAV_ITEMS.map((item) => {
+              <nav aria-label="Menu" className="min-h-0 flex-1 space-y-1 overflow-y-auto py-4">
+                {[...NAV_ITEMS, ACCOUNTS_ITEM, PROFILE_ITEM].map((item) => {
                   const active = activeTab === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        setActiveTab(item.id);
+                        openTab(item.id);
                         setMobileMenuOpen(false);
                       }}
                       aria-current={active ? 'page' : undefined}
@@ -379,31 +450,12 @@ export function AppShell() {
                 })}
               </nav>
               <div className="pt-4 border-t border-line space-y-2">
-                {user ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void logOut();
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`${btnSecondary} w-full`}
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    Keluar ({user.displayName || user.email})
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void signInWithGoogle();
-                      setMobileMenuOpen(false);
-                    }}
-                    className={`${btnSecondary} w-full px-3`}
-                  >
-                    <LogIn className="w-3.5 h-3.5" />
+                {authReady && !user && (
+                  <GoogleButton onStart={() => setMobileMenuOpen(false)} className="w-full px-3">
                     Masuk dengan Google
-                  </button>
+                  </GoogleButton>
                 )}
+                {user && <p className="truncate px-3 text-sm text-ink-3">Masuk sebagai {userName}</p>}
                 <button
                   type="button"
                   onClick={toggleTheme}
@@ -469,17 +521,18 @@ export function AppShell() {
 
           <div className="no-print flex flex-col gap-2 max-sm:w-full sm:items-end">
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3">
-              {mode === 'cloud' ? (
-                'Tersimpan di akun Anda'
-              ) : (
-                <>
-                  Data contoh, tersimpan di perangkat ini
-                  <button type="button" onClick={handleResetDemo} className={linkButton}>
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    Kembalikan
-                    <span className="sr-only">data contoh</span>
-                  </button>
-                </>
+              {demo ? 'Berisi data contoh' : mode === 'cloud' ? 'Tersimpan di akun Anda' : 'Tersimpan di perangkat ini'}
+              {demo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    openTab('profile');
+                    setResetOpen(true);
+                  }}
+                  className={linkButton}
+                >
+                  Mulai dari nol
+                </button>
               )}
             </p>
             {(activeTab === 'overview' ||
@@ -526,13 +579,16 @@ export function AppShell() {
                   transactions={periodTransactions}
                   allTransactions={transactions}
                   budgets={budgets}
-                  onNavigate={setActiveTab}
+                  wealth={wealth}
+                  onNavigate={openTab}
                   onAddNew={handleOpenAdd}
                   onOpen={handleOpenDetail}
                   onEdit={handleOpenEdit}
-                  onDelete={(id) => void handleDeleteTx(id)}
-                  onImportDemo={() => void importDemoToCloud()}
-                  isCloudEmpty={isCloudEmpty}
+                  onDelete={handleDeleteTx}
+                  onImportDemo={() => void attempt(resetData('demo'), 'Data contoh sudah dimuat.')}
+                  isEmpty={isEmpty}
+                  deviceCount={deviceCount}
+                  onCopyDevice={() => void attempt(copyDeviceData(), 'Catatan perangkat sudah disalin ke akun.')}
                 />
               )}
 
@@ -540,10 +596,16 @@ export function AppShell() {
                 <TransactionsView
                   transactions={periodTransactions}
                   allTransactions={transactions}
+                  transfers={periodTransfers}
+                  accounts={wealth.accounts}
+                  accountChoice={accountChoice}
+                  onAccountChoice={setAccountChoice}
+                  onEditTransfer={handleOpenTransfer}
+                  onDeleteTransfer={handleDeleteTransfer}
                   onAddNew={handleOpenAdd}
                   onOpen={handleOpenDetail}
                   onEdit={handleOpenEdit}
-                  onDelete={(id) => void handleDeleteTx(id)}
+                  onDelete={handleDeleteTx}
                 />
               )}
 
@@ -581,11 +643,35 @@ export function AppShell() {
                 <ReportsView
                   transactions={periodTransactions}
                   allTransactions={transactions}
+                  transfers={periodTransfers}
                   section={reportSection}
                   onSectionChange={setReportSection}
                   wealth={wealth}
                   onWealthChange={saveWealth}
                   onOpenDay={setDayOpen}
+                  onManageAccounts={() => openTab('accounts')}
+                />
+              )}
+
+              {activeTab === 'accounts' && (
+                <AccountsView
+                  onTransfer={(from) => handleOpenTransfer({ from })}
+                  onEditTransfer={handleOpenTransfer}
+                  onShowTransactions={(id) => {
+                    setAccountChoice(id);
+                    openTab('transactions');
+                  }}
+                />
+              )}
+
+              {activeTab === 'profile' && (
+                <ProfileView
+                  darkMode={darkMode}
+                  onToggleTheme={toggleTheme}
+                  onChangeCapy={() => setCapyOpen(true)}
+                  onNotify={showToast}
+                  resetOpen={resetOpen}
+                  onResetOpen={setResetOpen}
                 />
               )}
             </motion.div>
@@ -604,7 +690,7 @@ export function AppShell() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => openTab(item.id)}
               aria-current={active ? 'page' : undefined}
               className={`h-16 flex flex-col items-center justify-center gap-0.5 font-display text-[11px] min-[380px]:text-xs min-w-0 ${
                 active ? 'font-medium text-ink' : 'text-ink-3'
@@ -625,11 +711,17 @@ export function AppShell() {
       <TransactionModal
         open={modalOpen}
         editing={editingTx}
+        transfer={transfer}
         onClose={() => {
           setModalOpen(false);
           setEditingTx(null);
         }}
         onSave={handleSaveModal}
+        onSaveTransfer={handleSaveTransfer}
+        onAddAccount={() => {
+          setModalOpen(false);
+          openTab('accounts');
+        }}
       />
 
       {dayOpen && (
@@ -646,14 +738,13 @@ export function AppShell() {
           tx={detailTx}
           onClose={() => setDetailId(null)}
           onEdit={handleOpenEdit}
-          onDelete={(id) => void handleDeleteTx(id)}
+          onDelete={handleDeleteTx}
         />
       )}
       {(capyChoice === null || capyOpen) && (
         <CapyDialog
           current={capyChoice ?? null}
           signedIn={Boolean(user)}
-          onSignIn={() => void signInWithGoogle()}
           onClose={() => setCapyOpen(false)}
         />
       )}

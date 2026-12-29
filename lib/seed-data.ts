@@ -659,6 +659,9 @@ export function createSeedTransactions(ownerId = 'demo-local'): TransactionItem[
 
   return rows.map((row, idx) => ({
     ...row,
+    ...(row.paymentMethod === 'Tunai'
+      ? {}
+      : { accountId: row.paymentMethod === 'E-Wallet' ? 'contoh-ovo' : 'contoh-bri' }),
     id: `seed-tx-${String(idx + 1).padStart(3, '0')}`,
     ownerId,
   }));
@@ -674,6 +677,8 @@ export function createSeedBudgets(ownerId = 'demo-local'): BudgetItem[] {
     { id: 'seed-b-5', ownerId, category: 'Hiburan', limitAmount: 600000, month },
     { id: 'seed-b-6', ownerId, category: 'Kesehatan', limitAmount: 500000, month },
     { id: 'seed-b-7', ownerId, category: 'Pendidikan', limitAmount: 500000, month },
+    { id: 'seed-b-8', ownerId, category: 'Tempat Tinggal', limitAmount: 3300000, month },
+    { id: 'seed-b-9', ownerId, category: 'Lainnya', limitAmount: 300000, month },
   ];
 }
 
@@ -711,12 +716,24 @@ export function createSeedGoals(ownerId = 'demo-local'): GoalItem[] {
 
 export function createCompactCloudSeedTransactions(ownerId: string): TransactionItem[] {
   // Capped at <= 10 docs for quota-friendly explicit user-triggered Firestore seeding
-  return createSeedTransactions(ownerId).slice(0, 10);
+  return createSeedTransactions(ownerId)
+    .slice(0, 10)
+    .map((tx) => ({ ...tx, accountId: undefined, receiptSource: 'import' as const }));
 }
+
+export const SEED_CASH = 1000000;
 
 export function createSeedWealth(): WealthData {
   return {
-    openingBalance: 9500000,
+    accounts: [
+      { id: 'utama', name: 'Cash', kind: 'cash', holder: '', number: '', opening: SEED_CASH },
+      { id: 'contoh-bri', name: 'BRI', kind: 'bank', holder: 'Pemilik Contoh', number: '1234 5678 9012', opening: 7200000 },
+      { id: 'contoh-ovo', name: 'OVO', kind: 'ewallet', holder: 'Pemilik Contoh', number: '0800 0000 0000', opening: 1300000 },
+    ],
+    transfers: [
+      { id: 'seed-tf-2', from: 'contoh-bri', to: 'utama', amount: 300000, date: daysAgoDate(9), time: '10:05', notes: 'Tarik tunai ATM' },
+      { id: 'seed-tf-1', from: 'contoh-bri', to: 'contoh-ovo', amount: 1000000, date: daysAgoDate(30), time: '08:30', notes: 'Isi ulang OVO' },
+    ],
     items: [
       {
         id: 'wealth-reksadana',

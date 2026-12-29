@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, LogIn } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { setCapy, type Capy } from '@/lib/capy';
 import { cn } from '@/lib/utils';
+import { GoogleButton } from './GoogleButton';
 import { Mascot } from './Mascot';
 import { Sheet } from './Sheet';
 import { btnPrimary, btnQuiet, btnSecondary } from './ui';
@@ -17,22 +18,19 @@ const CHOICES: { id: Capy; label: string; note: string; tint: string }[] = [
 export function CapyDialog({
   current,
   signedIn,
-  onSignIn,
   onClose,
 }: {
   /** null: belum pernah memilih, jadi ini layar pendaftaran */
   current: Capy | null;
   signedIn: boolean;
-  onSignIn: () => void;
   onClose: () => void;
 }) {
   const [choice, setChoice] = useState<Capy | null>(current);
   const first = current === null;
-  const finish = (signIn: boolean) => {
+  const finish = () => {
     if (!choice) return;
     setCapy(choice);
     onClose();
-    if (signIn) onSignIn();
   };
 
   return (
@@ -80,11 +78,10 @@ export function CapyDialog({
 
       {first && !signedIn ? (
         <div className="mt-5 space-y-2.5">
-          <button type="button" disabled={!choice} onClick={() => finish(true)} className={`${btnPrimary} w-full`}>
-            <LogIn className="h-4 w-4" aria-hidden="true" />
+          <GoogleButton disabled={!choice} onStart={finish} className="w-full">
             Daftar dengan Google
-          </button>
-          <button type="button" disabled={!choice} onClick={() => finish(false)} className={`${btnSecondary} w-full`}>
+          </GoogleButton>
+          <button type="button" disabled={!choice} onClick={finish} className={`${btnSecondary} w-full`}>
             Pakai tanpa akun
           </button>
           <p className="text-center text-xs text-balance text-ink-3">
@@ -103,7 +100,7 @@ export function CapyDialog({
           <button
             type="button"
             disabled={!choice}
-            onClick={() => finish(false)}
+            onClick={finish}
             className={cn(btnPrimary, first && 'w-full')}
           >
             {first ? 'Lanjut' : 'Simpan pilihan'}

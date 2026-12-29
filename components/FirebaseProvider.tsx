@@ -1,12 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import {
-  onAuthStateChanged,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, googleProvider } from '@/lib/firebase';
 
 interface FirebaseContextValue {
@@ -20,6 +15,28 @@ interface FirebaseContextValue {
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
+
+function loginError(err: unknown): string {
+  const code = String((err as { code?: string } | null)?.code ?? '');
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+    case 'auth/user-cancelled':
+      return 'Login belum selesai karena jendela Google ditutup. Coba lagi bila Anda ingin masuk.';
+    case 'auth/popup-blocked':
+      return 'Browser memblokir jendela login Google. Izinkan pop-up untuk situs ini, lalu coba lagi.';
+    case 'auth/unauthorized-domain':
+      return `Login Google belum diaktifkan untuk ${window.location.hostname}. Pemilik aplikasi perlu menambahkan alamat ini di Firebase Console, menu Authentication, Settings, Authorized domains. Sementara itu catatan Anda tetap tersimpan di perangkat ini.`;
+    case 'auth/operation-not-allowed':
+      return 'Login Google belum dinyalakan di Firebase Console, menu Authentication, Sign-in method.';
+    case 'auth/network-request-failed':
+      return 'Tidak bisa menghubungi Google. Periksa koneksi internet, lalu coba lagi.';
+    case 'auth/user-disabled':
+      return 'Akun Google ini dinonaktifkan untuk CuanChill.';
+    default:
+      return `Gagal masuk dengan Google${code ? ` (${code})` : ''}. Anda tetap bisa memakai CuanChill tanpa akun.`;
+  }
+}
 
 export function FirebaseProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -41,14 +58,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('Jendela login ditutup sebelum selesai.');
-      } else if (msg.includes('unauthorized-domain')) {
-        setAuthError('Domain preview belum terdaftar untuk login Google.');
-      } else {
-        setAuthError('Gagal masuk dengan Google. Anda tetap bisa memakai mode lokal.');
-      }
+      setAuthError(loginError(err));
     } finally {
       setSigningIn(false);
     }
@@ -67,15 +77,7 @@ export function FirebaseProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <FirebaseContext.Provider
-      value={{
-        user,
-        authReady,
-        authError,
-        signingIn,
-        signInWithGoogle,
-        logOut,
-        clearAuthError,
-      }}
+      value={{ user, authReady, authError, signingIn, signInWithGoogle, logOut, clearAuthError }}
     >
       {children}
     </FirebaseContext.Provider>

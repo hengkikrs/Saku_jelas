@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowDownUp, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BLUEPRINT_LIMITS,
@@ -12,75 +12,82 @@ import {
   type PaymentMethod,
   type TransactionItem,
   type TransactionType,
+  type TransferItem,
 } from '@/lib/types';
+import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountOf } from '@/lib/accounts';
 import { getTodayDateStr } from '@/lib/finance-utils';
+import { AccountSelect } from './AccountSelect';
 import { PhotoField } from './Photo';
 import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
 import { hasOpenSheet } from './Sheet';
-import type { PhotoChange } from './StoreProvider';
+import { useStore, type PhotoChange, type TransferInput } from './StoreProvider';
 import { IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
 
 interface TransactionModalProps {
   open: boolean;
   editing: TransactionItem | null;
+  /** Form dibuka untuk transfer: yang sedang diubah, atau akun asal transfer baru */
+  transfer: TransferItem | { from?: string } | null;
   onClose: () => void;
   onSave: (
     data: Omit<TransactionItem, 'id' | 'ownerId'>,
     editingId?: string,
     photo?: PhotoChange
   ) => Promise<void>;
+  onSaveTransfer: (data: TransferInput, editingId?: string) => void;
+  onAddAccount: () => void;
 }
 
-export function TransactionModal({
-  open,
-  editing,
-  onClose,
-  onSave,
-}: TransactionModalProps) {
-  return (
-    <AnimatePresence>
-      {open && (
-        <TransactionModalInner
-          key={editing?.id ?? 'new-transaction'}
-          editing={editing}
-          onClose={onClose}
-          onSave={onSave}
-        />
-      )}
-    </AnimatePresence>
-  );
+export function TransactionModal({ open, ...props }: TransactionModalProps) {
+  const key = props.editing?.id ?? (props.transfer && 'id' in props.transfer ? props.transfer.id : 'baru');
+  return <AnimatePresence>{open && <TransactionModalInner key={key} {...props} />}</AnimatePresence>;
 }
 
 function TransactionModalInner({
   editing,
+  transfer,
   onClose,
   onSave,
+  onSaveTransfer,
+  onAddAccount,
 }: Omit<TransactionModalProps, 'open'>) {
+  const { accounts } = useStore().wealth;
+  const editingTransfer = transfer && 'id' in transfer ? transfer : null;
+  const past = editing ?? editingTransfer;
+  // Yang diubah tidak bisa berganti menjadi transfer, dan sebaliknya
+  const [isTransfer, setIsTransfer] = useState(Boolean(transfer));
+  const [accountId, setAccountId] = useState(() => accountOf(editing ?? {}, accounts)?.id ?? MAIN_ACCOUNT);
+  const [from, setFrom] = useState(transfer?.from ?? accounts[0].id);
+  const [to, setTo] = useState(editingTransfer?.to ?? accounts.find((a) => a.id !== from)?.id ?? '');
   const now = new Date();
   const [type, setType] = useState<TransactionType>(editing?.type ?? 'expense');
   const [title, setTitle] = useState(editing?.title ?? '');
   const [merchant, setMerchant] = useState(editing?.merchant ?? '');
-  const [amount, setAmount] = useState(editing ? String(editing.amount) : '');
+  const [amount, setAmount] = useState(past ? String(past.amount) : '');
   const [category, setCategory] = useState<Category>(
     editing?.category ?? 'Makanan & Minuman'
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
-    editing?.paymentMethod ?? 'QRIS'
+    editing?.paymentMethod ?? (accounts.length > 1 ? ACCOUNT_KINDS[accounts[0].kind].method : 'QRIS')
   );
+  const [methodTouched, setMethodTouched] = useState(Boolean(editing));
   const [place, setPlace] = useState<PlaceValue>(() => placeFrom(editing ?? undefined));
   const [photo, setPhoto] = useState<PhotoChange>(undefined);
-  const [date, setDate] = useState(editing?.date ?? getTodayDateStr(now));
+  const [date, setDate] = useState(past?.date ?? getTodayDateStr(now));
   const [time, setTime] = useState(
-    editing?.time ??
+    past?.time ??
       `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
   );
-  const [notes, setNotes] = useState(editing?.notes ?? '');
+  const [notes, setNotes] = useState(past?.notes ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
-  const handleTypeChange = (next: TransactionType) => {
+  const handleTypeChange = (next: TransactionType | 'transfer') => {
+    setError(null);
+    setIsTransfer(next === 'transfer');
+    if (next === 'transfer') return;
     setType(next);
     const allowed: readonly string[] =
       next === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
@@ -89,16 +96,34 @@ function TransactionModalInner({
     }
   };
 
+  const handleAccountChange = (id: string) => {
+    setAccountId(id);
+    // Metode bayar menebak dari jenis akunnya sampai pengguna memilih sendiri
+    const kind = accounts.find((a) => a.id === id)?.kind;
+    if (kind && !methodTouched) setPaymentMethod(ACCOUNT_KINDS[kind].method);
+  };
+
+  /** Asal dan tujuan tidak boleh sama: memilih akun di seberang menukar keduanya. */
+  const handleRoute = (side: 'from' | 'to', id: string) => {
+    if (side === 'from') {
+      if (id === to) setTo(from);
+      setFrom(id);
+    } else {
+      if (id === from) setFrom(to);
+      setTo(id);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
     const parsedAmount = Number(amount.replace(/[^\d]/g, ''));
-    if (!title.trim()) {
+    if (!isTransfer && !title.trim()) {
       setError('Mohon isi nama atau keterangan singkat transaksi.');
       return;
     }
-    if (!merchant.trim()) {
+    if (!isTransfer && !merchant.trim()) {
       setError('Mohon isi nama toko, merchant, atau sumber dana.');
       return;
     }
@@ -108,6 +133,12 @@ function TransactionModalInner({
     }
     if (parsedAmount > BLUEPRINT_LIMITS.amountMax) {
       setError('Nominal melebihi batas maksimum yang didukung.');
+      return;
+    }
+
+    if (isTransfer) {
+      onSaveTransfer({ from, to, amount: parsedAmount, date, time, notes: notes.trim() }, editingTransfer?.id);
+      onClose();
       return;
     }
 
@@ -121,6 +152,7 @@ function TransactionModalInner({
           amount: parsedAmount,
           category,
           paymentMethod,
+          accountId: accountId === MAIN_ACCOUNT ? undefined : accountId,
           ...placeToTx(place),
           date,
           time,
@@ -180,7 +212,7 @@ function TransactionModalInner({
                 id="tx-modal-title"
                 className="text-xl font-semibold text-ink"
               >
-                {editing ? 'Ubah transaksi' : 'Catat transaksi'}
+                {editingTransfer ? 'Ubah transfer' : editing ? 'Ubah transaksi' : 'Catat transaksi'}
               </h2>
               <IconButton onClick={onClose} aria-label="Tutup form transaksi" className="-mr-2">
                 <X className="w-5 h-5" />
@@ -188,17 +220,31 @@ function TransactionModalInner({
             </div>
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              <Segmented
-                label="Jenis transaksi"
-                value={type}
-                onChange={handleTypeChange}
-                className="w-full *:flex-1"
-                options={[
-                  { id: 'expense', label: 'Pengeluaran' },
-                  { id: 'income', label: 'Pemasukan' },
-                ]}
-              />
+              {!editingTransfer && (
+                <Segmented<TransactionType | 'transfer'>
+                  label="Jenis transaksi"
+                  value={isTransfer ? 'transfer' : type}
+                  onChange={handleTypeChange}
+                  className="w-full *:flex-1 max-[400px]:*:px-1.5"
+                  options={[
+                    { id: 'expense', label: 'Pengeluaran' },
+                    { id: 'income', label: 'Pemasukan' },
+                    ...(editing ? [] : [{ id: 'transfer' as const, label: 'Transfer' }]),
+                  ]}
+                />
+              )}
 
+              {isTransfer && accounts.length < 2 ? (
+                <div className="space-y-3 rounded-xl border-2 border-line-strong bg-sunken/60 p-5 text-center">
+                  <p className="text-[15px] text-ink-2">
+                    Transfer butuh dua akun, misalnya Cash dan BRI. Anda baru punya {accounts[0].name}.
+                  </p>
+                  <button type="button" onClick={onAddAccount} className={btnPrimary}>
+                    Tambah akun
+                  </button>
+                </div>
+              ) : (
+              <>
               {error && (
                 <div
                   role="alert"
@@ -231,6 +277,21 @@ function TransactionModalInner({
                 </div>
               </div>
 
+              {isTransfer ? (
+                <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
+                  <AccountSelect id="tf-from" label="Dari akun" value={from} onChange={(id) => handleRoute('from', id)} />
+                  <IconButton
+                    aria-label="Tukar asal dan tujuan"
+                    title="Tukar asal dan tujuan"
+                    onClick={() => handleRoute('from', to)}
+                    className="justify-self-center border-2 border-line-strong text-ink sm:mb-0.5"
+                  >
+                    <ArrowDownUp className="h-4 w-4 sm:rotate-90" />
+                  </IconButton>
+                  <AccountSelect id="tf-to" label="Ke akun" value={to} onChange={(id) => handleRoute('to', id)} />
+                </div>
+              ) : (
+              <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label
@@ -301,9 +362,10 @@ function TransactionModalInner({
                   <select
                     id="tx-method"
                     value={paymentMethod}
-                    onChange={(e) =>
-                      setPaymentMethod(e.target.value as PaymentMethod)
-                    }
+                    onChange={(e) => {
+                      setPaymentMethod(e.target.value as PaymentMethod);
+                      setMethodTouched(true);
+                    }}
                     className={fieldClass}
                   >
                     {PAYMENT_METHODS.map((m) => (
@@ -315,9 +377,18 @@ function TransactionModalInner({
                 </div>
               </div>
 
+              <AccountSelect
+                id="tx-account"
+                label={type === 'income' ? 'Masuk ke akun' : 'Bayar dari akun'}
+                value={accountId}
+                onChange={handleAccountChange}
+              />
+
               <PlaceFields value={place} onChange={setPlace} auto={!editing} />
 
               <PhotoField value={photo} onChange={setPhoto} transactionId={editing?.id} />
+              </>
+              )}
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -367,7 +438,7 @@ function TransactionModalInner({
                   maxLength={BLUEPRINT_LIMITS.notesMax}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Misal: Pembagian patungan dengan teman..."
+                  placeholder={isTransfer ? 'Misal: Isi ulang OVO' : 'Misal: Pembagian patungan dengan teman...'}
                   className={`${fieldClass} resize-none`}
                 />
               </div>
@@ -387,11 +458,15 @@ function TransactionModalInner({
                 >
                   {saving
                     ? 'Menyimpan...'
-                    : editing
+                    : past
                     ? 'Simpan perubahan'
+                    : isTransfer
+                    ? 'Simpan transfer'
                     : 'Simpan transaksi'}
                 </button>
               </div>
+              </>
+              )}
             </form>
           </motion.div>
     </div>

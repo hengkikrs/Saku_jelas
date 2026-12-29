@@ -3,21 +3,24 @@
 import React, { useMemo } from 'react';
 import { ChevronRight, Plus, ScanLine } from 'lucide-react';
 import {
-  computeBudgetStatuses,
+  computeBudgetOverview,
   computeCategoryBreakdown,
   computeMonthlyTrend,
   computeRegionHeatmap,
   computeSummary,
   formatRupiah,
   getCurrentMonthKey,
+  getTodayDateStr,
 } from '@/lib/finance-utils';
-import type { AppTab, BudgetItem, TransactionItem } from '@/lib/types';
+import { accountBalances } from '@/lib/accounts';
+import type { AppTab, BudgetItem, TransactionItem, WealthData } from '@/lib/types';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
 import { Ikon, TitleIkon, type IkonName } from './Ikon';
 import { Mascot, type MascotPose } from './Mascot';
 import { TransactionRow } from './TransactionRow';
 import {
+  AccountIcon,
   Card,
   FitText,
   ProgressBar,
@@ -34,13 +37,18 @@ interface OverviewViewProps {
   transactions: TransactionItem[];
   allTransactions: TransactionItem[];
   budgets: BudgetItem[];
+  wealth: WealthData;
   onNavigate: (tab: AppTab) => void;
   onAddNew: () => void;
   onOpen: (tx: TransactionItem) => void;
   onEdit: (tx: TransactionItem) => void;
   onDelete: (id: string) => void;
-  onImportDemo?: () => void;
-  isCloudEmpty?: boolean;
+  onImportDemo: () => void;
+  /** Belum ada catatan sama sekali, di periode mana pun */
+  isEmpty: boolean;
+  /** Catatan di perangkat yang belum ada di akun Google */
+  deviceCount: number;
+  onCopyDevice: () => void;
 }
 
 /** Kartu angka berwarna: teksnya selalu gelap agar kontras di kedua mode. */
@@ -80,13 +88,16 @@ export function OverviewView({
   transactions,
   allTransactions,
   budgets,
+  wealth,
   onNavigate,
   onAddNew,
   onOpen,
   onEdit,
   onDelete,
   onImportDemo,
-  isCloudEmpty,
+  isEmpty,
+  deviceCount,
+  onCopyDevice,
 }: OverviewViewProps) {
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const categories = useMemo(
@@ -113,13 +124,23 @@ export function OverviewView({
     ];
   }, [categories]);
   const regions = useMemo(() => computeRegionHeatmap(transactions).slice(0, 6), [transactions]);
-  const budgetStatuses = useMemo(
-    () => computeBudgetStatuses(budgets, allTransactions, getCurrentMonthKey()).slice(0, 4),
+  const { statuses, unbudgeted } = useMemo(
+    () => computeBudgetOverview(budgets, allTransactions, getCurrentMonthKey()),
     [budgets, allTransactions]
   );
-  const recentTx = useMemo(() => transactions.slice(0, 7), [transactions]);
+  const budgetStatuses = statuses.slice(0, 4);
+  const outside = unbudgeted.reduce((sum, u) => sum + u.spent, 0);
+  const balances = useMemo(
+    () => accountBalances(wealth, allTransactions, getTodayDateStr()),
+    [wealth, allTransactions]
+  );
+  const totalBalance = [...balances.values()].reduce((sum, v) => sum + v, 0);
+  // Tiga kotak: akun utama lalu yang saldonya terbesar
+  const [mainAccount, ...others] = wealth.accounts;
+  const shownAccounts = [mainAccount, ...others.sort((a, b) => balances.get(b.id)! - balances.get(a.id)!)].slice(0, 3);
+  const recentTx = useMemo(() => transactions.slice(0, 5), [transactions]);
 
-  if (isCloudEmpty) {
+  if (isEmpty) {
     return (
       <Card className="mx-auto mt-6 max-w-2xl space-y-6 text-center sm:p-12">
         <Mascot pose="nabung" className="mx-auto h-48" />
@@ -139,12 +160,20 @@ export function OverviewView({
             <ScanLine className="h-4 w-4" />
             Pindai struk
           </button>
-          {onImportDemo && (
-            <button type="button" onClick={onImportDemo} className={btnQuiet}>
-              Muat 10 transaksi contoh
-            </button>
-          )}
+          <button type="button" onClick={onImportDemo} className={btnQuiet}>
+            Muat data contoh
+          </button>
         </div>
+        {deviceCount > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-3 rounded-xl bg-sunken p-4">
+            <p className="text-[15px] text-ink-2">
+              Ada {deviceCount} catatan di perangkat ini dari sebelum Anda masuk.
+            </p>
+            <button type="button" onClick={onCopyDevice} className={btnSecondary}>
+              Salin ke akun saya
+            </button>
+          </div>
+        )}
       </Card>
     );
   }
@@ -208,6 +237,47 @@ export function OverviewView({
             />
           </dl>
 
+          <Card className="p-4 sm:p-5">
+            <SectionHeading
+              title={<>Akun saya<TitleIkon name="kartu" /></>}
+              description={`Total ${formatRupiah(totalBalance)} di ${wealth.accounts.length} akun`}
+              action={
+                <button type="button" onClick={() => onNavigate('accounts')} className={linkButton}>
+                  Kelola
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              }
+            />
+            <ul className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              {shownAccounts.map((a) => {
+                const balance = balances.get(a.id) ?? 0;
+                return (
+                  <li key={a.id} className="flex min-w-0 items-center gap-2.5 rounded-xl border-2 border-line-strong bg-sunken/60 p-2.5">
+                    <AccountIcon kind={a.kind} className="h-10 w-10" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-ink-2">{a.name}</span>
+                      <FitText max={17} className={`font-bold tabular-nums ${balance < 0 ? 'text-out' : 'text-ink'}`}>
+                        {formatRupiah(balance)}
+                      </FitText>
+                    </span>
+                  </li>
+                );
+              })}
+              {shownAccounts.length < 3 && (
+                <li className="flex min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('accounts')}
+                    className="flex min-h-15 w-full items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-line-strong px-2 text-sm font-bold text-ink-2 hover:bg-sunken"
+                  >
+                    <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    Tambah akun
+                  </button>
+                </li>
+              )}
+            </ul>
+          </Card>
+
           <Card className="flex flex-1 flex-col overflow-hidden p-0 sm:p-0">
             <SectionHeading
               title={<>Transaksi terbaru<TitleIkon name="catat" /></>}
@@ -267,6 +337,7 @@ export function OverviewView({
                 Belum ada batas anggaran. Pilih Kelola untuk mengaturnya.
               </p>
             ) : (
+              <>
               <ul className="space-y-5">
                 {budgetStatuses.map(({ budget, spent, remaining, percentage, status }) => (
                   <li key={budget.id} className="space-y-2">
@@ -289,6 +360,12 @@ export function OverviewView({
                   </li>
                 ))}
               </ul>
+              {outside > 0 && (
+                <p className="mt-5 rounded-xl bg-sunken px-3.5 py-2.5 text-sm text-ink-2 tabular-nums">
+                  {formatRupiah(outside)} lagi keluar di kategori tanpa batas: {unbudgeted.map((u) => u.category).join(', ')}.
+                </p>
+              )}
+              </>
             )}
           </Card>
         </div>

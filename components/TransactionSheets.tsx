@@ -8,6 +8,7 @@ import type { TransactionItem } from '@/lib/types';
 import { Ikon } from './Ikon';
 import { TransactionPhoto } from './Photo';
 import { Sheet } from './Sheet';
+import { useAccountName } from './StoreProvider';
 import { TransactionRow } from './TransactionRow';
 import { CategoryIcon, IconButton, Pill, SignedAmount, btnPrimary, btnQuiet } from './ui';
 
@@ -25,11 +26,13 @@ export function TransactionDetail({
   onDelete: (id: string) => void;
 }) {
   const region = regionOf(tx);
+  const account = useAccountName()(tx);
   const details: [string, string][] = [
     ['Keterangan', tx.title],
     ['Waktu', `${formatDateId(tx.date, 'long')}, ${tx.time}`],
     ['Kategori', tx.category],
     ['Metode bayar', tx.paymentMethod],
+    ...(account ? ([['Akun', account]] as [string, string][]) : []),
     ['Wilayah', region],
     ...(tx.location && tx.location !== region ? ([['Lokasi', tx.location]] as [string, string][]) : []),
     ['Sumber', tx.receiptSource === 'ocr' ? 'Dipindai dari struk' : 'Dicatat manual'],

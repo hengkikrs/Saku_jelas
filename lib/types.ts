@@ -90,6 +90,8 @@ export interface TransactionItem {
   /** Titik GPS saat dicatat, bila diizinkan */
   lat?: number;
   lng?: number;
+  /** Akun yang dipakai; kosong berarti akun utama */
+  accountId?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -120,9 +122,35 @@ export interface WealthItem {
   values: { date: string; value: number }[];
 }
 
+export type AccountKind = 'bank' | 'ewallet' | 'cash' | 'other';
+
+/** Tempat uang disimpan. Saldo kini = `opening` + transaksi + transfer di akun itu. */
+export interface AccountItem {
+  id: string;
+  name: string;
+  kind: AccountKind;
+  /** Nama pemilik rekening */
+  holder: string;
+  /** Nomor rekening atau nomor ponsel e-wallet */
+  number: string;
+  opening: number;
+}
+
+/** Pindah uang antar akun sendiri; bukan pemasukan dan bukan pengeluaran. */
+export interface TransferItem {
+  id: string;
+  from: string;
+  to: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:MM
+  notes: string;
+}
+
 export interface WealthData {
-  /** Uang tunai dan rekening sebelum transaksi pertama; saldo kini = ini + semua transaksi */
-  openingBalance: number;
+  /** Selalu berisi minimal satu akun; yang pertama adalah akun utama (`MAIN_ACCOUNT`) */
+  accounts: AccountItem[];
+  transfers: TransferItem[];
   items: WealthItem[];
 }
 
@@ -157,7 +185,9 @@ export type AppTab =
   | 'heatmap'
   | 'ocr'
   | 'budgets'
-  | 'reports';
+  | 'reports'
+  | 'accounts'
+  | 'profile';
 
 export type PeriodFilter = '1d' | '7d' | '1m' | '3m' | 'all';
 
@@ -168,5 +198,8 @@ export const BLUEPRINT_LIMITS = {
   notesMax: 500,
   itemsSummaryMax: 600,
   goalNameMax: 80,
+  accountNameMax: 40,
+  accountNumberMax: 30,
+  usernameMax: 80,
   amountMax: 100000000000,
 } as const;

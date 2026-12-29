@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatDateId, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
-import { computeNetWorthSeries, netOf, wealthValueAt, withNewValue } from '@/lib/insights';
+import { computeNetWorthSeries, wealthValueAt, withNewValue } from '@/lib/insights';
 import { BLUEPRINT_LIMITS, type TransactionItem, type WealthData, type WealthItem } from '@/lib/types';
 import { TitleIkon } from './Ikon';
 import { Mascot } from './Mascot';
@@ -14,6 +14,7 @@ interface NetWorthProps {
   transactions: TransactionItem[];
   wealth: WealthData;
   onChange: (next: WealthData) => void;
+  onManageAccounts: () => void;
 }
 
 const digits = (value: string) => value.replace(/[^\d]/g, '').slice(0, 12);
@@ -58,7 +59,7 @@ function AmountForm({
   );
 }
 
-export function NetWorth({ transactions, wealth, onChange }: NetWorthProps) {
+export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: NetWorthProps) {
   const today = getTodayDateStr();
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -180,7 +181,7 @@ export function NetWorth({ transactions, wealth, onChange }: NetWorthProps) {
       <Card className="lg:col-span-5">
         <SectionHeading
           title="Aset dan utang"
-          description="Tersimpan di perangkat ini. Perubahan nilai ikut tergambar di grafik."
+          description="Perubahan nilai ikut tergambar di grafik."
         />
         <h3 className="mt-4 flex items-baseline justify-between border-b-2 border-line pb-1.5 text-base font-semibold text-ink">
           Aset
@@ -188,32 +189,19 @@ export function NetWorth({ transactions, wealth, onChange }: NetWorthProps) {
         </h3>
         <ul className="divide-y divide-line">
           <li className="py-2.5">
-            {editing === 'cash' ? (
-              <AmountForm
-                label="Saldo tunai, rekening, dan e-wallet sekarang"
-                initial={now.cash}
-                onSave={(next) => {
-                  // Saldo dibagi menjadi saldo awal + transaksi, jadi catatan baru langsung mengubahnya
-                  onChange({ ...wealth, openingBalance: next - netOf(transactions, today) });
-                  setEditing(null);
-                }}
-                onCancel={() => setEditing(null)}
-              />
-            ) : (
-              <div className="flex items-center gap-1">
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold text-ink">Tunai dan rekening</p>
-                  <p className="text-xs text-ink-3">Ikut berubah tiap Anda mencatat</p>
-                </div>
-                <span className={`font-bold whitespace-nowrap tabular-nums ${now.cash < 0 ? 'text-out' : 'text-ink'}`}>
-                  {formatRupiah(now.cash)}
-                </span>
-                <IconButton aria-label="Sesuaikan saldo tunai dan rekening" onClick={() => setEditing('cash')}>
-                  <Pencil className="h-4 w-4" />
-                </IconButton>
-                <span className="w-7 max-sm:hidden" />
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-ink">Tunai dan rekening</p>
+                <p className="truncate text-xs text-ink-3">{wealth.accounts.map((a) => a.name).join(', ')}</p>
               </div>
-            )}
+              <span className={`font-bold whitespace-nowrap tabular-nums ${now.cash < 0 ? 'text-out' : 'text-ink'}`}>
+                {formatRupiah(now.cash)}
+              </span>
+              <IconButton aria-label="Kelola akun" title="Kelola akun" onClick={onManageAccounts}>
+                <ChevronRight className="h-4 w-4" />
+              </IconButton>
+              <span className="w-7 max-sm:hidden" />
+            </div>
           </li>
           {assets.map(row)}
         </ul>

@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { formatRupiah } from '@/lib/finance-utils';
-import type { Category, TransactionItem, TransactionType } from '@/lib/types';
+import { ACCOUNT_KINDS } from '@/lib/accounts';
+import type { AccountKind, Category, TransactionItem, TransactionType } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Ikon, categoryStyle, type IkonName } from './Ikon';
 
@@ -16,6 +17,7 @@ const btnRaised = 'shadow-btn active:translate-x-0.5 active:translate-y-[3px] ac
 export const btnPrimary = `${btnBase} ${btnRaised} border-cta-edge bg-cta text-on-tint hover:bg-cta-strong`;
 export const btnSecondary = `${btnBase} ${btnRaised} border-edge bg-surface text-ink hover:bg-sunken`;
 export const btnQuiet = `${btnBase} border-transparent text-ink-2 hover:bg-sunken-strong hover:text-ink`;
+export const btnDanger = `${btnBase} ${btnRaised} border-terra-edge bg-terra text-on-tint hover:brightness-105`;
 export const linkButton =
   'inline-flex items-center gap-1 text-sm font-bold text-brand-ink underline-offset-4 hover:underline whitespace-nowrap disabled:opacity-50';
 
@@ -27,11 +29,20 @@ export const labelClass = 'mb-1.5 block text-sm font-bold text-ink-2';
 /* ---------- Kategori ---------- */
 
 export function CategoryIcon({ category, className }: { category: Category; className?: string }) {
-  const { color, icon } = categoryStyle(category);
+  return <TintIcon {...categoryStyle(category)} className={className} />;
+}
+
+export function AccountIcon({ kind, className }: { kind: AccountKind; className?: string }) {
+  return <TintIcon color={ACCOUNT_KINDS[kind].color} icon={ACCOUNT_ICON[kind]} className={className} />;
+}
+
+const ACCOUNT_ICON: Record<AccountKind, IkonName> = { bank: 'bank', ewallet: 'ponsel', cash: 'dompet', other: 'celeng' };
+
+export function TintIcon({ color, icon, className }: { color: string; icon: IkonName; className?: string }) {
   return (
     <span
       className={cn(
-        'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 p-0.5',
+        'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border-2 p-1',
         className
       )}
       style={{
@@ -124,19 +135,26 @@ export function Segmented<T extends string>({
   value,
   onChange,
   label,
+  grid = false,
   className,
 }: {
   options: readonly { id: T; label: string; icon?: IkonName; count?: number; dot?: string }[];
   value: T;
   onChange: (id: T) => void;
   label: string;
+  /** Di ponsel: dua kolom, ikonnya tetap tampil */
+  grid?: boolean;
   className?: string;
 }) {
   return (
     <div
       role="group"
       aria-label={label}
-      className={cn('flex w-fit max-w-full flex-wrap gap-1.5 sm:gap-2', className)}
+      className={cn(
+        'flex w-fit max-w-full flex-wrap gap-1.5 sm:gap-2',
+        grid && 'max-sm:grid max-sm:w-full max-sm:grid-cols-2',
+        className
+      )}
     >
       {options.map(({ id, label: text, icon, count, dot }) => (
         <button
@@ -151,7 +169,7 @@ export function Segmented<T extends string>({
               : 'border-line-strong bg-surface text-ink hover:bg-sunken'
           )}
         >
-          {icon && <Ikon name={icon} className="-my-1 hidden sm:block" />}
+          {icon && <Ikon name={icon} className={cn('-my-1', !grid && 'hidden sm:block')} />}
           {dot && (
             <span
               aria-hidden="true"

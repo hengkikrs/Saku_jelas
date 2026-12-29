@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
+import { btnDanger, btnQuiet } from './ui';
 
 const stack: symbol[] = [];
 export const hasOpenSheet = () => stack.length > 0;
@@ -78,5 +79,42 @@ export function Sheet({
       </div>
     </div>,
     document.body
+  );
+}
+
+/** Pertanyaan sebelum tindakan yang menghapus sesuatu. */
+export function ConfirmSheet({
+  title,
+  confirmLabel,
+  onConfirm,
+  onClose,
+  children,
+}: {
+  title: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Sheet label={title} onClose={onClose} className="space-y-4 p-6">
+      <h3 className="text-xl font-semibold text-ink">{title}</h3>
+      <div className="space-y-2 text-[15px] leading-relaxed text-ink-2">{children}</div>
+      <div className="flex flex-wrap justify-end gap-3 pt-1">
+        <button type="button" onClick={onClose} className={btnQuiet}>
+          Batal
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            onConfirm();
+          }}
+          className={btnDanger}
+        >
+          {confirmLabel}
+        </button>
+      </div>
+    </Sheet>
   );
 }

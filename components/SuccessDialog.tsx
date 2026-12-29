@@ -6,17 +6,29 @@ import { Plus, Volume2, VolumeX } from 'lucide-react';
 import { isMuted, playCheer, primeCheer, setMuted } from '@/lib/cheer';
 import { useCapy } from '@/lib/capy';
 import { formatRupiah } from '@/lib/finance-utils';
-import type { TransactionItem } from '@/lib/types';
-import { Ikon, categoryStyle } from './Ikon';
+import type { TransactionType } from '@/lib/types';
+import { Ikon, type IkonName } from './Ikon';
 import { IconButton, btnPrimary, btnSecondary } from './ui';
 
-export type SavedTransaction = Pick<TransactionItem, 'merchant' | 'amount' | 'type' | 'category' | 'location'>;
+export interface SavedRecord {
+  icon: IkonName;
+  title: string;
+  amount: number;
+  type: TransactionType | 'transfer';
+  note: string;
+}
+
+const AMOUNT: Record<SavedRecord['type'], { sign: string; tone: string }> = {
+  income: { sign: '+ ', tone: 'text-in' },
+  expense: { sign: '- ', tone: 'text-out' },
+  transfer: { sign: '', tone: 'text-ink' },
+};
 
 const AUTO_CLOSE_MS = 6000;
 const COINS = [6, 17, 29, 41, 55, 67, 79, 91];
 
 interface SuccessDialogProps {
-  saved: SavedTransaction | null;
+  saved: SavedRecord | null;
   onClose: () => void;
   onAddMore: () => void;
 }
@@ -29,7 +41,7 @@ export function SuccessDialog({ saved, onClose, onAddMore }: SuccessDialogProps)
   );
 }
 
-function SuccessInner({ saved, onClose, onAddMore }: SuccessDialogProps & { saved: SavedTransaction }) {
+function SuccessInner({ saved, onClose, onAddMore }: SuccessDialogProps & { saved: SavedRecord }) {
   const [muted, setMutedState] = useState(isMuted);
   const [stay, setStay] = useState(false);
   const okRef = useRef<HTMLButtonElement>(null);
@@ -119,14 +131,14 @@ function SuccessInner({ saved, onClose, onAddMore }: SuccessDialogProps & { save
           <div id="berhasil-isi">
             <p className="mt-1.5 font-display text-lg text-ink">Data kamu sudah berhasil dicatat</p>
             <div className="mt-3 flex items-center gap-2.5 rounded-xl bg-sunken px-3 py-2 text-left text-sm text-ink-2">
-              <Ikon name={categoryStyle(saved.category).icon} className="h-11 w-11" />
+              <Ikon name={saved.icon} className="h-11 w-11" />
               <p className="min-w-0 flex-1">
-              <strong className="text-ink">{saved.merchant}</strong>{' '}
-              <span className={`font-extrabold whitespace-nowrap ${saved.type === 'income' ? 'text-in' : 'text-out'}`}>
-                {saved.type === 'income' ? '+ ' : '- '}
+              <strong className="text-ink">{saved.title}</strong>{' '}
+              <span className={`font-extrabold whitespace-nowrap ${AMOUNT[saved.type].tone}`}>
+                {AMOUNT[saved.type].sign}
                 {formatRupiah(saved.amount)}
               </span>
-              {saved.location && <span className="mt-0.5 block truncate text-xs text-ink-3">{saved.location}</span>}
+              {saved.note && <span className="mt-0.5 block truncate text-xs text-ink-3">{saved.note}</span>}
               </p>
             </div>
           </div>

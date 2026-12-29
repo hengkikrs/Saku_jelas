@@ -7,10 +7,11 @@ export interface GeoPoint {
 
 /* ---------- Menyimpan titik GPS ----------
  * Aturan Firestore yang sudah terpasang menolak kolom baru pada transaksi, jadi
- * titiknya dititipkan di ujung kolom `location` dan dipisahkan lagi saat dibaca.
+ * titik, wilayah, dan akunnya dititipkan di ujung kolom `location` lalu dipisahkan lagi saat dibaca.
  */
 const GPS_TAG = /\s*\[gps:(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)\]$/;
 const REGION_TAG = /\s*\[wil:([^\]]{1,40})\]$/;
+const ACCOUNT_TAG = /\s*\[akun:([a-zA-Z0-9_-]{1,24})\]$/;
 export const REGION_MAX = 40;
 
 export function isValidPoint(lat: unknown, lng: unknown): boolean {
@@ -24,9 +25,16 @@ export function isValidPoint(lat: unknown, lng: unknown): boolean {
   );
 }
 
-export function encodeLocation(location: string, lat?: number, lng?: number, region?: string): string {
-  const text = location.replace(GPS_TAG, '').replace(REGION_TAG, '').trim();
+export function encodeLocation(
+  location: string,
+  lat?: number,
+  lng?: number,
+  region?: string,
+  accountId?: string
+): string {
+  const text = location.replace(GPS_TAG, '').replace(REGION_TAG, '').replace(ACCOUNT_TAG, '').trim();
   const tags = [
+    accountId ? `[akun:${accountId}]` : '',
     region ? `[wil:${cleanRegion(region)}]` : '',
     isValidPoint(lat, lng) ? `[gps:${lat!.toFixed(5)},${lng!.toFixed(5)}]` : '',
   ]
@@ -36,16 +44,24 @@ export function encodeLocation(location: string, lat?: number, lng?: number, reg
   return `${text.slice(0, BLUEPRINT_LIMITS.locationMax - tags.length - 1)} ${tags}`.trim();
 }
 
-export function decodeLocation(raw: string): Pick<TransactionItem, 'location' | 'lat' | 'lng' | 'region'> {
-  const gps = GPS_TAG.exec(raw);
-  const rest = gps ? raw.slice(0, gps.index) : raw;
-  const region = REGION_TAG.exec(rest);
-  const location = region ? rest.slice(0, region.index) : rest;
+export function decodeLocation(
+  raw: string
+): Pick<TransactionItem, 'location' | 'lat' | 'lng' | 'region' | 'accountId'> {
+  let rest = raw;
+  const take = (tag: RegExp) => {
+    const found = tag.exec(rest);
+    if (found) rest = rest.slice(0, found.index).trim();
+    return found;
+  };
+  const gps = take(GPS_TAG);
+  const region = take(REGION_TAG);
+  const account = take(ACCOUNT_TAG);
   const lat = Number(gps?.[1]);
   const lng = Number(gps?.[2]);
   return {
-    location: gps || region ? location.trim() : location,
+    location: rest,
     ...(region ? { region: region[1] } : {}),
+    ...(account ? { accountId: account[1] } : {}),
     ...(gps && isValidPoint(lat, lng) ? { lat, lng } : {}),
   };
 }

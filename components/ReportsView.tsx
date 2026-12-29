@@ -10,11 +10,12 @@ import {
   computeSummary,
   formatRupiah,
 } from '@/lib/finance-utils';
-import type { TransactionItem, WealthData } from '@/lib/types';
+import type { TransactionItem, TransferItem, WealthData } from '@/lib/types';
+import { downloadText } from '@/lib/utils';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
 import { FlowCalendar } from './FlowCalendar';
-import { TitleIkon } from './Ikon';
+import { Ikon, TitleIkon } from './Ikon';
 import { MoneySankey } from './MoneySankey';
 import { NetWorth } from './NetWorth';
 import { Card, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSecondary } from './ui';
@@ -22,11 +23,13 @@ import { Card, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSeco
 interface ReportsViewProps {
   transactions: TransactionItem[];
   allTransactions: TransactionItem[];
+  transfers: TransferItem[];
   section: ReportSection;
   onSectionChange: (next: ReportSection) => void;
   wealth: WealthData;
   onWealthChange: (next: WealthData) => void;
   onOpenDay: (date: string) => void;
+  onManageAccounts: () => void;
 }
 
 export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth';
@@ -34,11 +37,13 @@ export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth';
 export function ReportsView({
   transactions,
   allTransactions,
+  transfers,
   section,
   onSectionChange,
   wealth,
   onWealthChange,
   onOpenDay,
+  onManageAccounts,
 }: ReportsViewProps) {
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const trend = useMemo(
@@ -54,24 +59,15 @@ export function ReportsView({
     [transactions]
   );
 
-  const handleExportCsv = () => {
-    const csv = buildTransactionsCsv(transactions);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `cuanchill-laporan-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
+  const handleExportCsv = () =>
+    downloadText('cuanchill-laporan', 'csv', buildTransactionsCsv(transactions, wealth.accounts, transfers));
 
   const totals = [
-    { label: 'Masuk', value: formatRupiah(summary.totalIncome), tone: 'in' as const },
-    { label: 'Keluar', value: formatRupiah(summary.totalExpense), tone: 'out' as const },
+    { label: 'Masuk', icon: 'dompet' as const, value: formatRupiah(summary.totalIncome), tone: 'in' as const },
+    { label: 'Keluar', icon: 'tas' as const, value: formatRupiah(summary.totalExpense), tone: 'out' as const },
     {
       label: 'Selisih',
+      icon: 'celeng' as const,
       value: formatRupiah(summary.netBalance),
       tone: summary.netBalance >= 0 ? ('warn' as const) : ('out' as const),
     },
@@ -81,6 +77,7 @@ export function ReportsView({
     <div className="space-y-6">
       <Segmented
         label="Bagian laporan"
+        grid
         value={section}
         onChange={onSectionChange}
         className="no-print"
@@ -94,7 +91,12 @@ export function ReportsView({
       {section === 'calendar' && <FlowCalendar transactions={allTransactions} onOpenDay={onOpenDay} />}
       {section === 'flow' && <MoneySankey transactions={transactions} />}
       {section === 'worth' && (
-        <NetWorth transactions={allTransactions} wealth={wealth} onChange={onWealthChange} />
+        <NetWorth
+          transactions={allTransactions}
+          wealth={wealth}
+          onChange={onWealthChange}
+          onManageAccounts={onManageAccounts}
+        />
       )}
       {section === 'summary' && (
         <>
@@ -117,8 +119,11 @@ export function ReportsView({
         />
         <dl className="mt-5 grid gap-x-8 gap-y-4 border-t-2 border-line pt-5 sm:grid-cols-3">
           {totals.map((t) => (
-            <div key={t.label} className="flex items-baseline justify-between gap-3 sm:block">
-              <dt className="text-sm text-ink-3">{t.label}</dt>
+            <div key={t.label} className="flex items-center justify-between gap-3 sm:block">
+              <dt className="flex items-center gap-2 text-[15px] text-ink-2">
+                <Ikon name={t.icon} className="h-9 w-9" />
+                {t.label}
+              </dt>
               <dd className="sm:mt-1.5">
                 <Pill tone={t.tone} className="font-display text-lg font-medium sm:px-4 sm:text-2xl">
                   {t.value}

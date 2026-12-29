@@ -69,6 +69,24 @@ export function photoUrl(id: string): Promise<string | null> {
   return url;
 }
 
+/** Isi foto sebagai data URL, untuk berkas cadangan. */
+export async function photoToUrl(id: string): Promise<string | null> {
+  const blob = await run<Blob | undefined>('readonly', (s) => s.get(id)).catch(() => undefined);
+  if (!blob) return null;
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function urlToPhoto(url: string): Blob {
+  const [head, body] = url.split(',');
+  const bytes = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type: head.slice(5, head.indexOf(';')) });
+}
+
 /** Mengecilkan foto kamera (sering 5 MB lebih) menjadi beberapa ratus KB. */
 export async function shrinkPhoto(file: Blob): Promise<Blob> {
   const source = URL.createObjectURL(file);

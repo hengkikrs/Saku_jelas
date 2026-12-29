@@ -298,7 +298,8 @@ export function computeNetWorthAt(
 ): Omit<NetWorthPoint, 'month' | 'label'> {
   const sum = (kind: WealthItem['kind']) =>
     wealth.items.filter((i) => i.kind === kind).reduce((s, i) => s + wealthValueAt(i, date), 0);
-  const cash = wealth.openingBalance + netOf(transactions, date);
+  // Transfer antar akun saling menutup, jadi total uangnya tidak perlu menghitungnya
+  const cash = wealth.accounts.reduce((s, a) => s + a.opening, 0) + netOf(transactions, date);
   const assets = sum('asset');
   const debts = sum('debt');
   return { cash, assets, debts, net: cash + assets - debts };

@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
-  computeBudgetStatuses,
+  computeBudgetOverview,
   formatDateId,
   formatRupiah,
   getCurrentMonthKey,
@@ -30,6 +30,7 @@ import {
   btnSecondary,
   fieldClass,
   labelClass,
+  linkButton,
 } from './ui';
 
 interface BudgetsViewProps {
@@ -37,7 +38,7 @@ interface BudgetsViewProps {
   goals: GoalItem[];
   transactions: TransactionItem[];
   onUpsertBudget: (category: ExpenseCategory, limitAmount: number, month?: string) => Promise<void>;
-  onDeleteBudget: (id: string) => Promise<void>;
+  onDeleteBudget: (category: ExpenseCategory) => Promise<void>;
   onAddGoal: (input: {
     name: string;
     targetAmount: number;
@@ -68,14 +69,11 @@ export function BudgetsView({
   onDeleteGoal,
 }: BudgetsViewProps) {
   const monthKey = getCurrentMonthKey();
-  const statuses = useMemo(
-    () => computeBudgetStatuses(budgets, transactions, monthKey),
+  const { statuses, unbudgeted, totalLimit, totalSpent, remaining: totalRemaining } = useMemo(
+    () => computeBudgetOverview(budgets, transactions, monthKey),
     [budgets, transactions, monthKey]
   );
-
-  const totalLimit = statuses.reduce((s, x) => s + x.budget.limitAmount, 0);
-  const totalSpent = statuses.reduce((s, x) => s + x.spent, 0);
-  const totalRemaining = totalLimit - totalSpent;
+  const outside = unbudgeted.reduce((sum, u) => sum + u.spent, 0);
   const totalPct = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
 
   // Budget form state
@@ -129,11 +127,15 @@ export function BudgetsView({
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
           <div>
             <h2 className="text-lg font-medium text-ink-2">
-              {totalRemaining >= 0 ? 'Sisa anggaran bulan ini' : 'Lewat anggaran bulan ini'}
+              {totalLimit === 0
+                ? 'Pengeluaran bulan ini'
+                : totalRemaining >= 0
+                  ? 'Sisa anggaran bulan ini'
+                  : 'Lewat anggaran bulan ini'}
             </h2>
             <p
               className={`font-display text-3xl font-semibold sm:text-4xl ${
-                totalRemaining >= 0 ? 'text-ink' : 'text-out'
+                totalRemaining >= 0 || totalLimit === 0 ? 'text-ink' : 'text-out'
               }`}
             >
               {formatRupiah(Math.abs(totalRemaining))}
@@ -150,7 +152,8 @@ export function BudgetsView({
           label="Total anggaran terpakai"
         />
         <p className="text-sm text-ink-3 tabular-nums">
-          {totalPct}% terpakai di {statuses.length} kategori
+          {totalLimit === 0 ? 'Belum ada batas anggaran.' : `${totalPct}% terpakai dari batas ${statuses.length} kategori.`}
+          {outside > 0 && totalLimit > 0 && ` Termasuk ${formatRupiah(outside)} di kategori tanpa batas.`}
         </p>
       </Card>
 
@@ -158,7 +161,7 @@ export function BudgetsView({
       <Card className="space-y-5">
         <SectionHeading
           title={<>Batas per kategori<TitleIkon name="target" /></>}
-          description="Ditandai saat pemakaian mencapai 80% atau melewati batas."
+          description="Batasnya berlaku terus tiap bulan sampai Anda ubah."
           action={
             <button
               type="button"
@@ -232,7 +235,7 @@ export function BudgetsView({
           </form>
         )}
 
-        {statuses.length === 0 ? (
+        {statuses.length === 0 && unbudgeted.length === 0 ? (
           <p className="text-sm text-ink-3 py-8 text-center">
             Belum ada anggaran bulanan. Klik &ldquo;Atur anggaran&rdquo; untuk memulai.
           </p>
@@ -266,7 +269,7 @@ export function BudgetsView({
                       <IconButton
                         tone="danger"
                         aria-label={`Hapus anggaran ${budget.category}`}
-                        onClick={() => void onDeleteBudget(budget.id)}
+                        onClick={() => void onDeleteBudget(budget.category)}
                       >
                         <Trash2 className="h-4 w-4" />
                       </IconButton>
@@ -280,10 +283,19 @@ export function BudgetsView({
                   />
 
                   {isEditing ? (
-                    <div className="flex items-center gap-2 pt-1">
+                    <form
+                      className="flex items-center gap-2 pt-1"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const n = Number(editBudgetVal);
+                        if (n > 0) await onUpsertBudget(budget.category, n, monthKey);
+                        setEditingBudgetId(null);
+                      }}
+                    >
                       <input
                         type="text"
                         inputMode="numeric"
+                        autoFocus
                         value={editBudgetVal}
                         aria-label={`Batas baru untuk ${budget.category}`}
                         onChange={(e) =>
@@ -292,12 +304,7 @@ export function BudgetsView({
                         className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
                       />
                       <button
-                        type="button"
-                        onClick={async () => {
-                          const n = Number(editBudgetVal);
-                          if (n > 0) await onUpsertBudget(budget.category, n, budget.month);
-                          setEditingBudgetId(null);
-                        }}
+                        type="submit"
                         aria-label="Simpan batas baru"
                         className="p-2.5 rounded-xl border-2 border-cta-edge bg-cta text-on-tint hover:bg-cta-strong"
                       >
@@ -311,7 +318,7 @@ export function BudgetsView({
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
-                    </div>
+                    </form>
                   ) : (
                     <p className="text-xs text-ink-3 tabular-nums">
                       {formatRupiah(spent)} dari {formatRupiah(budget.limitAmount)} ({percentage}%)
@@ -320,6 +327,28 @@ export function BudgetsView({
                 </div>
               );
             })}
+            {unbudgeted.map(({ category, spent }) => (
+              <div key={category} className="flex items-center gap-3 rounded-xl border-2 border-dashed border-line-strong p-4">
+                <CategoryIcon category={category} />
+                <div className="min-w-0 flex-1">
+                  <h3 className="truncate text-base font-medium text-ink">{category}</h3>
+                  <p className="text-sm text-ink-2 tabular-nums">Terpakai {formatRupiah(spent)}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBCat(category);
+                      setBLimit('');
+                      setShowBudgetForm(true);
+                      requestAnimationFrame(() => document.getElementById('budget-limit')?.focus());
+                    }}
+                    className={linkButton}
+                  >
+                    Pasang batas
+                    <span className="sr-only">{category}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </Card>
@@ -328,7 +357,7 @@ export function BudgetsView({
       <Card className="space-y-5">
         <SectionHeading
           title={<>Kantong tabungan<TitleIkon name="celeng" /></>}
-          description="Sisihkan uang untuk tiap tujuan."
+          description="Sisihkan uang untuk tiap tujuan. Uangnya tetap di akun Anda, jadi saldo akun tidak berkurang."
           action={
             <button
               type="button"

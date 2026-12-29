@@ -164,6 +164,7 @@ export function HeatmapView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
           label="Jenis tampilan"
+          grid
           value={mode}
           onChange={(next) => {
             setSelection(null);
