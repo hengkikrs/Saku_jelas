@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import { Fredoka, Nunito } from 'next/font/google';
+// Di sini, bukan di berkas petanya: Next.js menahan seluruh halaman, termasuk ketikan di form,
+// selama CSS yang dimuat belakangan masih diunduh.
+import 'maplibre-gl/dist/maplibre-gl.css';
 import './globals.css';
 
 const fredoka = Fredoka({

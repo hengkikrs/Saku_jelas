@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { Crosshair, ExternalLink, Loader2, Map as MapIcon, X } from 'lucide-react';
 import { describePoint, type GeoPoint, type PlaceName } from '@/lib/geo';
 import { lastPoint, locateDevice, rememberPoint } from '@/lib/geolocate';
@@ -16,11 +15,12 @@ import {
 } from '@/lib/maps-link';
 import { BLUEPRINT_LIMITS } from '@/lib/types';
 import { Ikon } from './Ikon';
+import { lazyPart } from './lazy';
 import { IconButton, fieldClass, labelClass, linkButton } from './ui';
 
-const MapPicker = dynamic(() => import('./MapPicker'), {
-  ssr: false,
-  loading: () => <div className="h-44 animate-pulse bg-sunken-strong" />,
+const MapPicker = lazyPart(() => import('./MapPicker'), {
+  waiting: <div className="h-44 animate-pulse bg-sunken-strong" />,
+  failed: <p className="p-3 text-sm text-ink-3">Peta gagal dimuat. Titiknya tetap bisa diisi lewat kolom di bawah.</p>,
 });
 
 /** Tautan yang dibagikan dari aplikasi Google Maps di HP hanya berisi nama dan alamat. */

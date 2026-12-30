@@ -5,7 +5,6 @@ import {
   setWorkerUrl,
   type MapOptions,
 } from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import { buildMapStyle, drawMapImage } from '@/lib/map-style';
 
 setWorkerUrl(new URL('maplibre-gl/dist/maplibre-gl-worker.mjs', import.meta.url).href);

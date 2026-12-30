@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
 import { Plus } from 'lucide-react';
 import { formatRupiah } from '@/lib/finance-utils';
 import { computeMapPlaces, computeMapZones } from '@/lib/geo';
@@ -9,6 +8,7 @@ import { ALL_CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORIES, type Transaction
 import { cn } from '@/lib/utils';
 import type { FlowFilter } from './HeatmapView';
 import { Ikon, TitleIkon } from './Ikon';
+import { lazyPart } from './lazy';
 import { Mascot } from './Mascot';
 import type { SpendingMapHandle, SpendingMapMode } from './SpendingMap';
 import { Card, Segmented, btnSecondary, fieldClass } from './ui';
@@ -19,11 +19,10 @@ const CATEGORIES: Record<FlowFilter, readonly string[]> = {
   expense: EXPENSE_CATEGORIES,
 };
 
-const SpendingMap = dynamic(() => import('./SpendingMap'), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-full items-center justify-center bg-sunken text-sm text-ink-3">Membuka peta...</div>
-  ),
+const mapNote = 'flex h-full items-center justify-center bg-sunken text-sm text-ink-3';
+const SpendingMap = lazyPart(() => import('./SpendingMap'), {
+  waiting: <div className={mapNote}>Membuka peta...</div>,
+  failed: <div className={mapNote}>Peta gagal dimuat. Periksa koneksi internet, lalu buka lagi tab ini.</div>,
 });
 
 export interface MapSelection {
