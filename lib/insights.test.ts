@@ -183,7 +183,7 @@ test('kekayaan bersih mengikuti transaksi dan riwayat nilai', () => {
     tx({ date: '2026-11-02', type: 'income', category: 'Gaji & Usaha', amount: 2000 }),
     tx({ date: '2026-12-10', amount: 400 }),
   ];
-  assert.deepEqual(computeNetWorthAt(list, wealth, '2026-12-29'), { cash: 2600, assets: 800, debts: 300, net: 3100 });
+  assert.deepEqual(computeNetWorthAt(list, wealth, '2026-12-29'), { cash: 2600, savings: 0, assets: 800, debts: 300, net: 3100 });
   const series = computeNetWorthSeries(list, wealth, 3, '2026-12-29');
   assert.deepEqual(series.map((p) => [p.month, p.net]), [['2026-10', 1200], ['2026-11', 3200], ['2026-12', 3100]]);
   const updated = withNewValue(withNewValue(wealth.items[1], 200, '2026-12-29'), 150, '2026-12-29');

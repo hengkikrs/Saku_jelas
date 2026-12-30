@@ -282,7 +282,7 @@ export function ProfileView({
             <button
               type="button"
               onClick={() =>
-                downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(transactions, wealth.accounts, wealth.transfers, categories.name))
+                downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(transactions, { ...wealth, goals }, wealth.transfers, categories.name))
               }
               className={`${btnQuiet} sm:col-span-2`}
             >

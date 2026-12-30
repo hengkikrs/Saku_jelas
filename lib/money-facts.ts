@@ -1,4 +1,4 @@
-import { accountBalances, overdraftOf } from './accounts';
+import { accountBalances, goalTotal, overdraftOf, pocketBalances, pocketIdOf } from './accounts';
 import { computeBudgetOverview, getMonthKey, untilToday } from './finance-utils';
 import { NO_REGION, regionOf } from './geo';
 import { wealthValueAt } from './insights';
@@ -88,6 +88,7 @@ export function collectFacts({ transactions, budgets, goals, wealth }: MoneyReco
   const limits = new Map(plan.statuses.map((s) => [s.budget.category as string, s.budget.limitAmount]));
   const withinPlan = plan.statuses.reduce((n, s) => n + s.spent, 0);
   const goalTarget = goals.reduce((n, g) => n + g.targetAmount, 0);
+  const pockets = pocketBalances(wealth.transfers, today);
   const dated = goals.filter((g) => g.deadline);
   const value = (kind: 'asset' | 'debt') =>
     wealth.items.filter((i) => i.kind === kind).map((i) => wealthValueAt(i, today)).filter((v) => v > 0);
@@ -132,12 +133,14 @@ export function collectFacts({ transactions, budgets, goals, wealth }: MoneyReco
     goals: goals.length,
     goalsDated: dated.length,
     goalsLong: dated.filter((g) => dayNumber(g.deadline) - now > 365).length,
-    goalProgress: share(goals.reduce((n, g) => n + Math.min(g.currentAmount, g.targetAmount), 0), goalTarget),
+    goalProgress: share(goals.reduce((n, g) => n + Math.min(goalTotal(g, pockets), g.targetAmount), 0), goalTarget),
     goalSize: expense > 0 ? goalTarget / (expense / months) : null,
     assets: value('asset').length,
     debt: share(debts, income / months),
     accounts: wealth.accounts.length,
-    transfers: wealth.transfers.filter((t) => age(t) >= 0 && age(t) < WINDOW).length,
+    transfers: wealth.transfers.filter(
+      (t) => !pocketIdOf(t.from) && !pocketIdOf(t.to) && age(t) >= 0 && age(t) < WINDOW
+    ).length,
   };
   // Dibulatkan dengan cara yang sama seperti di server, supaya skornya persis sama
   return readFacts({

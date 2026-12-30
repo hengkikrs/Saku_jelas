@@ -121,6 +121,10 @@ export interface GoalItem {
   ownerId: string;
   name: string;
   targetAmount: number;
+  /**
+   * Isi yang tidak diambil dari akun mana pun, dari sebelum setoran memotong saldo akun.
+   * Setorannya sendiri ada di `WealthData.transfers`; jumlah keduanya dari `goalTotal`.
+   */
   currentAmount: number;
   deadline: string; // YYYY-MM-DD or ''
   color: GoalColor;
@@ -148,7 +152,10 @@ export interface AccountItem {
   opening: number;
 }
 
-/** Pindah uang antar akun sendiri; bukan pemasukan dan bukan pengeluaran. */
+/**
+ * Pindah uang antar akun sendiri; bukan pemasukan dan bukan pengeluaran. `from` dan `to` berisi id akun,
+ * atau `pocketRef` kantong tabungan saat kantongnya diisi atau diambil.
+ */
 export interface TransferItem {
   id: string;
   from: string;

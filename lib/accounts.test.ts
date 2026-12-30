@@ -34,10 +34,10 @@ test('saldo akun mengikuti catatan dan transfer, totalnya sama dengan kekayaan t
 test('saldo minus terhitung sebagai utang, dan lunas saat terisi lagi', () => {
   const spent = [...list, cleanTransaction('t5', 'u', { amount: 400_000, date: TODAY })];
   const minus = computeNetWorthAt(spent, wealth, TODAY);
-  assert.deepEqual(minus, { cash: 1_200_000, assets: 0, debts: 70_000, net: 1_130_000 });
+  assert.deepEqual(minus, { cash: 1_200_000, savings: 0, assets: 0, debts: 70_000, net: 1_130_000 });
   assert.equal(overdraftOf(accountBalances(wealth, spent, TODAY)), 70_000);
   const paid = { ...wealth, transfers: [...wealth.transfers, { id: 'f2', from: 'bri', to: MAIN_ACCOUNT, amount: 70_000, date: TODAY, time: '09:00', notes: '' }] };
-  assert.deepEqual(computeNetWorthAt(spent, paid, TODAY), { cash: 1_130_000, assets: 0, debts: 0, net: 1_130_000 });
+  assert.deepEqual(computeNetWorthAt(spent, paid, TODAY), { cash: 1_130_000, savings: 0, assets: 0, debts: 0, net: 1_130_000 });
 });
 
 test('kekurangan saldo sebelum uang keluar', () => {
@@ -107,7 +107,7 @@ test('catatan dengan nilai tidak sah dirapikan, bukan memakai tanggal lama', () 
 });
 
 test('CSV memuat akun dan transfer', () => {
-  const csv = buildTransactionsCsv(list.slice(0, 2), wealth.accounts, wealth.transfers).split('\n');
+  const csv = buildTransactionsCsv(list.slice(0, 2), { ...wealth, goals: [] }, wealth.transfers).split('\n');
   assert.equal(csv.length, 4);
   assert.match(csv[1], /"BRI"/);
   assert.match(csv[3], /"Transfer","Transfer antar akun","BRI ke Cash"/);

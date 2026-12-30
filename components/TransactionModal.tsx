@@ -12,8 +12,8 @@ import {
   type TransactionType,
   type TransferItem,
 } from '@/lib/types';
-import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountOf } from '@/lib/accounts';
-import { digitsOnly, getTodayDateStr, groupDigits } from '@/lib/finance-utils';
+import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountOf, breaksPocket, pocketBalances, pocketIdOf, pocketRef } from '@/lib/accounts';
+import { digitsOnly, formatRupiah, getTodayDateStr, groupDigits } from '@/lib/finance-utils';
 import { readItems, writeItems } from '@/lib/receipt-sums';
 import { AccountSelect } from './AccountSelect';
 import { ItemsEditor } from './ItemsEditor';
@@ -23,11 +23,13 @@ import { ConfirmSheet, hasOpenSheet } from './Sheet';
 import { useStore, type PhotoChange, type TransferInput } from './StoreProvider';
 import { CategoryOptions, IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
 
-/** Isian awal untuk transfer baru */
+/** Isian awal untuk transfer baru. Bila salah satu sisinya kantong, tinggal akunnya yang dipilih. */
 export interface TransferDraft {
   from?: string;
   to?: string;
   amount?: number;
+  /** Uangnya sudah ada di kantong tetapi akun asalnya belum tercatat, jadi isi kantong tidak bertambah */
+  settles?: boolean;
 }
 
 interface TransactionModalProps {
@@ -59,9 +61,14 @@ function TransactionModalInner({
   onSaveTransfer,
   onAddAccount,
 }: Omit<TransactionModalProps, 'open'>) {
-  const { wealth, categories } = useStore();
+  const { wealth, goals, categories } = useStore();
   const { accounts } = wealth;
+  const places = [...accounts.map((a) => a.id), ...goals.map((g) => pocketRef(g.id))];
   const editingTransfer = transfer && 'id' in transfer ? transfer : null;
+  const draft = transfer && !('id' in transfer) ? transfer : null;
+  const pocketName = (place = '') => goals.find((g) => g.id === pocketIdOf(place))?.name;
+  const filling = pocketName(draft?.to);
+  const taking = pocketName(draft?.from);
   const past = editing ?? editingTransfer;
   // Yang diubah tidak bisa berganti menjadi transfer, dan sebaliknya
   const [isTransfer, setIsTransfer] = useState(Boolean(transfer));
@@ -69,7 +76,7 @@ function TransactionModalInner({
   const [from, setFrom] = useState(
     transfer?.from ?? accounts.find((a) => a.id !== transfer?.to)?.id ?? accounts[0].id
   );
-  const [to, setTo] = useState(transfer?.to ?? accounts.find((a) => a.id !== from)?.id ?? '');
+  const [to, setTo] = useState(transfer?.to ?? places.find((place) => place !== from) ?? '');
   const now = new Date();
   const [type, setType] = useState<TransactionType>(editing?.type ?? 'expense');
   const [title, setTitle] = useState(editing?.title ?? '');
@@ -146,10 +153,20 @@ function TransactionModalInner({
     }
 
     if (isTransfer) {
-      const done = await onSaveTransfer(
-        { from, to, amount: parsedAmount, date, time, notes: notes.trim() },
-        editingTransfer?.id
-      );
+      const input = { from, to, amount: parsedAmount, date, time, notes: notes.trim() };
+      const today = getTodayDateStr();
+      const broken = breaksPocket(wealth.transfers, editingTransfer?.id, { id: '', ...input }, today);
+      if (broken) {
+        const name = pocketName(pocketRef(broken));
+        const left = pocketBalances(wealth.transfers.filter((t) => t.id !== editingTransfer?.id), today).get(broken) ?? 0;
+        setError(
+          pocketIdOf(from) === broken
+            ? `Kantong ${name} hanya berisi ${formatRupiah(left)} yang bisa diambil.`
+            : `Sebagian uang ini sudah diambil dari kantong ${name}, jadi isinya akan minus.`
+        );
+        return;
+      }
+      const done = await onSaveTransfer(input, editingTransfer?.id);
       if (done) onClose();
       return;
     }
@@ -233,7 +250,15 @@ function TransactionModalInner({
                 id="tx-modal-title"
                 className="text-xl font-semibold text-ink"
               >
-                {editingTransfer ? 'Ubah transfer' : editing ? 'Ubah transaksi' : 'Catat transaksi'}
+                {editingTransfer
+                  ? 'Ubah transfer'
+                  : editing
+                    ? 'Ubah transaksi'
+                    : filling
+                      ? `Isi kantong ${filling}`
+                      : taking
+                        ? `Ambil dari kantong ${taking}`
+                        : 'Catat transaksi'}
               </h2>
               <IconButton onClick={leave} aria-label="Tutup form transaksi" className="-mr-2">
                 <X className="w-5 h-5" />
@@ -241,7 +266,7 @@ function TransactionModalInner({
             </div>
 
             <form onSubmit={handleSubmit} onInput={() => setTyped(true)} className="p-6 space-y-4">
-              {!editingTransfer && (
+              {!editingTransfer && !filling && !taking && (
                 <Segmented<TransactionType | 'transfer'>
                   label="Jenis transaksi"
                   value={isTransfer ? 'transfer' : type}
@@ -255,7 +280,7 @@ function TransactionModalInner({
                 />
               )}
 
-              {isTransfer && accounts.length < 2 ? (
+              {isTransfer && places.length < 2 ? (
                 <div className="space-y-3 rounded-xl border-2 border-line-strong bg-sunken/60 p-5 text-center">
                   <p className="text-[15px] text-ink-2">
                     Transfer butuh dua akun, misalnya Cash dan BRI. Anda baru punya {accounts[0].name}.
@@ -298,9 +323,20 @@ function TransactionModalInner({
                 </div>
               </div>
 
-              {isTransfer ? (
+              {filling ? (
+                <div className="space-y-2">
+                  <AccountSelect id="tf-from" label="Ambil dari akun" value={from} onChange={setFrom} />
+                  {draft?.settles && (
+                    <p className="text-sm text-ink-2">
+                      Uang ini sudah ada di kantong. Yang berubah hanya saldo akunnya, berkurang pada tanggal di bawah.
+                    </p>
+                  )}
+                </div>
+              ) : taking ? (
+                <AccountSelect id="tf-to" label="Masukkan ke akun" value={to} onChange={setTo} />
+              ) : isTransfer ? (
                 <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto_1fr]">
-                  <AccountSelect id="tf-from" label="Dari akun" value={from} onChange={(id) => handleRoute('from', id)} />
+                  <AccountSelect id="tf-from" label="Dari" value={from} onChange={(id) => handleRoute('from', id)} pockets />
                   <IconButton
                     aria-label="Tukar asal dan tujuan"
                     title="Tukar asal dan tujuan"
@@ -309,7 +345,7 @@ function TransactionModalInner({
                   >
                     <ArrowDownUp className="h-4 w-4 sm:rotate-90" />
                   </IconButton>
-                  <AccountSelect id="tf-to" label="Ke akun" value={to} onChange={(id) => handleRoute('to', id)} />
+                  <AccountSelect id="tf-to" label="Ke" value={to} onChange={(id) => handleRoute('to', id)} pockets />
                 </div>
               ) : (
               <>
@@ -469,7 +505,7 @@ function TransactionModalInner({
                   maxLength={BLUEPRINT_LIMITS.notesMax}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder={isTransfer ? 'Misal: Isi ulang OVO' : 'Misal: Pembagian patungan dengan teman...'}
+                  placeholder={filling ? 'Misal: Sisihan gaji' : taking ? 'Misal: Untuk bayar tiket' : isTransfer ? 'Misal: Isi ulang OVO' : 'Misal: Pembagian patungan dengan teman...'}
                   className={`${fieldClass} resize-none`}
                 />
               </div>
@@ -491,6 +527,10 @@ function TransactionModalInner({
                     ? 'Menyimpan...'
                     : past
                     ? 'Simpan perubahan'
+                    : filling
+                    ? draft?.settles ? 'Simpan akunnya' : 'Isi kantong'
+                    : taking
+                    ? 'Ambil uang'
                     : isTransfer
                     ? 'Simpan transfer'
                     : 'Simpan transaksi'}

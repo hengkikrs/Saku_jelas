@@ -4,12 +4,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Menu, Moon, Plus, Sun, X } from 'lucide-react';
 import { useFirebaseAuth } from './FirebaseProvider';
-import { useStore, type PhotoChange, type TransferInput } from './StoreProvider';
+import { useStore, type GoalInput, type PhotoChange, type TransferInput } from './StoreProvider';
 import { OverviewView } from './OverviewView';
 import { TransactionsView } from './TransactionsView';
 import { HeatmapView } from './HeatmapView';
 import { OcrScannerView } from './OcrScannerView';
 import { BudgetsView } from './BudgetsView';
+import type { FirstFill } from './Pockets';
 import { ReportsView, type ReportSection } from './ReportsView';
 import { AccountsView } from './AccountsView';
 import { ProfileView } from './ProfileView';
@@ -25,7 +26,16 @@ import { DaySheet, TransactionDetail } from './TransactionSheets';
 import { Doodles, LogoMark, Mascot, type MascotPose } from './Mascot';
 import { IconButton, Segmented, btnPrimary, linkButton } from './ui';
 import { useCapyChoice } from '@/lib/capy';
-import { accountBalances, findShortage, transferLabel, type Shortage } from '@/lib/accounts';
+import {
+  accountBalances,
+  breaksPocket,
+  findShortage,
+  placeName,
+  pocketIdOf,
+  transferKind,
+  transferLabel,
+  type Shortage,
+} from '@/lib/accounts';
 import { primeCheer } from '@/lib/cheer';
 import { filterByPeriod, formatDateId, formatRupiah, getTodayDateStr, listForPeriod } from '@/lib/finance-utils';
 import type { AccountItem, AppTab, PeriodFilter, TransactionItem, TransferItem } from '@/lib/types';
@@ -114,7 +124,6 @@ export function AppShell() {
     deleteTransaction,
     categories,
     addGoal,
-    fillGoal,
     pending,
     syncProblem,
     deleteGoal,
@@ -189,6 +198,7 @@ export function AppShell() {
     }, 3200);
   };
 
+  const places = { accounts: wealth.accounts, goals };
   const today = getTodayDateStr();
   const periodTransactions = useMemo(
     () => filterByPeriod(transactions, period, today),
@@ -216,6 +226,12 @@ export function AppShell() {
     if (tab === 'ocr') setScannerOpened(true);
     setActiveTab(tab);
     window.scrollTo({ top: 0 });
+  };
+
+  /** Kantong tabungan ada di bawah daftar kategori, jadi halamannya langsung digulir ke sana. */
+  const openPockets = () => {
+    openTab('budgets');
+    requestAnimationFrame(() => document.getElementById('kantong')?.scrollIntoView());
   };
 
   const handleOpenAdd = () => {
@@ -273,21 +289,45 @@ export function AppShell() {
 
   const handleSaveTransfer = async (data: TransferInput, editingId?: string) => {
     primeCheer();
-    const target = wealth.accounts.find((a) => a.id === data.to)?.name ?? 'transfer';
-    const settled = await settleShortage({ ...data, accountId: data.from, purpose: `transfer ke ${target}` }, editingId);
+    const settled = pocketIdOf(data.from)
+      ? { note: '', cover: () => {} }
+      : await settleShortage({ ...data, accountId: data.from, purpose: `transfer ke ${placeName(data.to, places)}` }, editingId);
     if (!settled) return false;
-    saveTransfer(data, editingId);
+    const settles = !editingId && Boolean(transfer && 'settles' in transfer && transfer.settles);
+    saveTransfer(data, editingId, settles);
     settled.cover();
+    if (!listForPeriod([data], period).length) setPeriod('all');
     if (editingId) {
       showToast(settled.note || 'Perubahan transfer berhasil disimpan.');
       return true;
     }
     setSaved({
-      icon: 'transfer',
-      title: transferLabel(data, wealth.accounts),
+      icon: pocketIdOf(data.from) || pocketIdOf(data.to) ? 'celeng' : 'transfer',
+      title: transferLabel(data, places),
       amount: data.amount,
       type: 'transfer',
-      note: settled.note || data.notes || 'Transfer antar akun',
+      note: settled.note || data.notes || transferKind(data),
+    });
+    return true;
+  };
+
+  const handleAddGoal = async (goal: GoalInput, first: FirstFill | null) => {
+    if (!first) {
+      await attempt(addGoal(goal), `Kantong ${goal.name} dibuat.`);
+      return true;
+    }
+    primeCheer();
+    const now = { date: getTodayDateStr(), time: new Date().toTimeString().slice(0, 5) };
+    const settled = await settleShortage({ accountId: first.from, amount: first.amount, ...now, purpose: `kantong ${goal.name}` });
+    if (!settled) return false;
+    await addGoal(goal, { ...first, ...now, notes: '' });
+    settled.cover();
+    setSaved({
+      icon: 'celeng',
+      title: `${placeName(first.from, places)} ke kantong ${goal.name}`,
+      amount: first.amount,
+      type: 'transfer',
+      note: settled.note || 'Isi kantong tabungan',
     });
     return true;
   };
@@ -295,9 +335,15 @@ export function AppShell() {
   const handleDeleteTransfer = (id: string) => {
     const item = wealth.transfers.find((t) => t.id === id);
     if (!item) return;
+    const broken = breaksPocket(wealth.transfers, id, null, getTodayDateStr());
+    if (broken) {
+      showToast(`Sebagian uang ini sudah diambil dari ${placeName(item.to, places)}. Hapus dulu pengambilannya.`);
+      return;
+    }
+    const pocket = pocketIdOf(item.from) || pocketIdOf(item.to);
     askRemoval({
-      title: `Hapus transfer ${transferLabel(item, wealth.accounts)}?`,
-      body: `Saldo kedua akun kembali seperti sebelum ${formatRupiah(item.amount)} ini dipindahkan.`,
+      title: `Hapus transfer ${transferLabel(item, places)}?`,
+      body: `${pocket ? 'Saldo akun dan isi kantong' : 'Saldo kedua akun'} kembali seperti sebelum ${formatRupiah(item.amount)} ini dipindahkan.`,
       run: () => {
         deleteTransfer(id);
         showToast('Transfer dihapus.');
@@ -379,7 +425,7 @@ export function AppShell() {
           ? `${pending} perubahan menunggu ${syncProblem === 'offline' ? 'internet' : 'dikirim ke akun Anda'}`
           : 'Mengirim ke akun Anda...';
   const userName = profile.username || user?.email || 'Pengguna';
-  const isEmpty = !loading && transactions.length === 0;
+  const isEmpty = !loading && transactions.length === 0 && wealth.transfers.length === 0;
 
   return (
     <div className="relative isolate min-h-screen bg-canvas text-ink">
@@ -673,6 +719,7 @@ export function AppShell() {
                 <OverviewView
                   transactions={periodTransactions}
                   allTransactions={transactions}
+                  transfers={periodTransfers}
                   period={period}
                   budgets={budgets}
                   wealth={wealth}
@@ -687,6 +734,7 @@ export function AppShell() {
                   onDelete={handleDeleteTx}
                   onImportDemo={() => void attempt(resetData('demo'), 'Data contoh sudah dimuat.')}
                   isEmpty={isEmpty}
+                  onManagePockets={openPockets}
                   deviceCount={deviceCount}
                   onCopyDevice={() => void attempt(copyDeviceData(), 'Catatan perangkat sudah disalin ke akun.')}
                 />
@@ -723,12 +771,11 @@ export function AppShell() {
               {activeTab === 'budgets' && (
                 <BudgetsView
                   budgets={budgets}
-                  goals={goals}
                   transactions={transactions}
                   onToast={showToast}
-                  onAddGoal={addGoal}
-                  onFillGoal={fillGoal}
-                  onDeleteGoal={deleteGoal}
+                  onAddGoal={handleAddGoal}
+                  onTransfer={handleOpenTransfer}
+                  onDeleteGoal={(id, into) => void attempt(deleteGoal(id, into), 'Kantong dihapus.')}
                 />
               )}
 
@@ -744,6 +791,7 @@ export function AppShell() {
                   onWealthChange={saveWealth}
                   onOpenDay={setDayOpen}
                   onManageAccounts={() => openTab('accounts')}
+                  onManagePockets={openPockets}
                 />
               )}
 

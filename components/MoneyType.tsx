@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronUp, ClipboardCheck, Loader2 } from 'lucide-react';
+import { savedAmount } from '@/lib/accounts';
 import { AiError, askAi, problemText } from '@/lib/ask-ai';
 import { formatDateId, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
 import { withCurrentNames } from '@/lib/categories';
@@ -79,7 +80,7 @@ function Assessment({ uid }: { uid: string | null }) {
         transactions.length,
         transactions.reduce((sum, t) => sum + t.amount, 0),
         budgets.reduce((sum, b) => sum + b.limitAmount, budgets.length),
-        goals.reduce((sum, g) => sum + g.currentAmount, goals.length),
+        goals.reduce((sum, g) => sum + g.currentAmount, goals.length + savedAmount(wealth.transfers)),
         wealth.items.length,
       ].join(':'),
     [transactions, budgets, goals, wealth]

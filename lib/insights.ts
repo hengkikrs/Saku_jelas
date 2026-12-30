@@ -1,4 +1,4 @@
-import { accountBalances, overdraftOf } from './accounts';
+import { accountBalances, overdraftOf, savedAmount } from './accounts';
 import { formatMonthLabel, getMonthKey, getTodayDateStr, untilToday } from './finance-utils';
 import type { Category, TransactionItem, WealthData, WealthItem } from './types';
 
@@ -285,6 +285,8 @@ export interface NetWorthPoint {
   month: string;
   label: string;
   cash: number;
+  /** Isi kantong tabungan yang diambil dari akun */
+  savings: number;
   assets: number;
   debts: number;
   net: number;
@@ -301,7 +303,8 @@ export function computeNetWorthAt(
   const cash = [...balances.values()].reduce((s, v) => s + Math.max(0, v), 0);
   const assets = sum('asset');
   const debts = sum('debt') + overdraftOf(balances);
-  return { cash, assets, debts, net: cash + assets - debts };
+  const savings = savedAmount(untilToday(wealth.transfers, date));
+  return { cash, savings, assets, debts, net: cash + savings + assets - debts };
 }
 
 /** Posisi tiap akhir bulan; bulan berjalan memakai hari ini. */

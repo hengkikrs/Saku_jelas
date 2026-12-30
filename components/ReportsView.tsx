@@ -12,6 +12,7 @@ import {
   PERIOD_TEXT,
   untilToday,
 } from '@/lib/finance-utils';
+import { savedAmount } from '@/lib/accounts';
 import type { PeriodFilter, TransactionItem, TransferItem, WealthData } from '@/lib/types';
 import { downloadText } from '@/lib/utils';
 import { CashflowChart } from './CashflowChart';
@@ -35,6 +36,7 @@ interface ReportsViewProps {
   onWealthChange: (next: WealthData) => void;
   onOpenDay: (date: string) => void;
   onManageAccounts: () => void;
+  onManagePockets: () => void;
 }
 
 export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth' | 'type';
@@ -50,8 +52,9 @@ export function ReportsView({
   onWealthChange,
   onOpenDay,
   onManageAccounts,
+  onManagePockets,
 }: ReportsViewProps) {
-  const { categories: book } = useStore();
+  const { categories: book, goals } = useStore();
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const trend = useMemo(
     () => computeMonthlyTrend(untilToday(allTransactions)),
@@ -67,17 +70,27 @@ export function ReportsView({
   );
 
   const handleExportCsv = () =>
-    downloadText('cuanchill-laporan', 'csv', buildTransactionsCsv(transactions, wealth.accounts, transfers, book.name));
+    downloadText('cuanchill-laporan', 'csv', buildTransactionsCsv(transactions, { ...wealth, goals }, transfers, book.name));
 
+  const saved = savedAmount(transfers);
+  const ofIncome = (amount: number) =>
+    amount > 0 && summary.totalIncome > 0 && `${Math.round((amount / summary.totalIncome) * 100) || '<1'}% dari uang masuk`;
   const totals = [
     { label: 'Masuk', icon: 'gaji' as const, value: formatRupiah(summary.totalIncome), tone: 'in' as const },
     { label: 'Keluar', icon: 'tas' as const, value: formatRupiah(summary.totalExpense), tone: 'out' as const },
     {
+      label: 'Sisa',
+      icon: 'dompet' as const,
+      value: formatRupiah(summary.netBalance),
+      note: ofIncome(summary.netBalance),
+      tone: summary.netBalance >= 0 ? ('plain' as const) : ('out' as const),
+    },
+    {
       label: 'Ditabung',
       icon: 'celeng' as const,
-      value: formatRupiah(summary.netBalance),
-      note: summary.netBalance > 0 && `${summary.savingsRate}% dari uang masuk`,
-      tone: summary.netBalance >= 0 ? ('warn' as const) : ('out' as const),
+      value: formatRupiah(saved),
+      note: saved === 0 ? 'Belum ada setoran kantong' : ofIncome(saved),
+      tone: saved >= 0 ? ('warn' as const) : ('out' as const),
     },
   ];
 
@@ -105,6 +118,7 @@ export function ReportsView({
           wealth={wealth}
           onChange={onWealthChange}
           onManageAccounts={onManageAccounts}
+          onManagePockets={onManagePockets}
         />
       )}
       {section === 'type' && <MoneyType />}
@@ -127,7 +141,7 @@ export function ReportsView({
             </div>
           }
         />
-        <dl className="mt-5 grid gap-x-8 gap-y-4 border-t-2 border-line pt-5 sm:grid-cols-3">
+        <dl className="mt-5 grid gap-x-8 gap-y-4 border-t-2 border-line pt-5 sm:grid-cols-2 xl:grid-cols-4">
           {totals.map((t) => (
             <div key={t.label} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:block">
               <dt className="flex items-center gap-2 text-[15px] text-ink-2">

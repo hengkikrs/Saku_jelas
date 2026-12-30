@@ -12,12 +12,13 @@ import {
   untilToday,
 } from '@/lib/finance-utils';
 import { FALLBACK } from '@/lib/categories';
-import type { BudgetItem, Category, GoalColor, GoalItem, TransactionItem } from '@/lib/types';
+import type { BudgetItem, Category, TransactionItem } from '@/lib/types';
 import { CategorySheet, RemoveCategorySheet } from './CategorySheet';
 import { Ikon, TitleIkon } from './Ikon';
-import { PiggyBank } from './Mascot';
+import { Pockets } from './Pockets';
 import { askRemoval } from './Sheet';
 import { useStore } from './StoreProvider';
+import type { TransferDraft } from './TransactionModal';
 import {
   Card,
   CategoryIcon,
@@ -35,35 +36,19 @@ import {
 
 interface BudgetsViewProps {
   budgets: BudgetItem[];
-  goals: GoalItem[];
   transactions: TransactionItem[];
   onToast: (message: string) => void;
-  onAddGoal: (input: {
-    name: string;
-    targetAmount: number;
-    currentAmount: number;
-    deadline: string;
-    color: GoalColor;
-  }) => Promise<void>;
-  onFillGoal: (id: string, amount: number) => Promise<void>;
-  onDeleteGoal: (id: string) => Promise<void>;
+  onAddGoal: React.ComponentProps<typeof Pockets>['onAdd'];
+  onTransfer: (draft: TransferDraft) => void;
+  onDeleteGoal: (id: string, into?: string) => void;
 }
-
-const GOAL_COLOR: Record<GoalColor, string> = {
-  teal: '#90b799',
-  sky: '#6d9dbd',
-  amber: '#ecb955',
-  rose: '#d58064',
-  slate: '#b9aa95',
-};
 
 export function BudgetsView({
   budgets,
-  goals,
   transactions,
   onToast,
   onAddGoal,
-  onFillGoal,
+  onTransfer,
   onDeleteGoal,
 }: BudgetsViewProps) {
   const { categories, upsertBudget, deleteBudget, saveCategory, deleteCategory, restoreCategory } = useStore();
@@ -122,35 +107,6 @@ export function BudgetsView({
         </IconButton>
       </div>
     );
-  };
-
-  // Goal form state
-  const [showGoalForm, setShowGoalForm] = useState(false);
-  const [gName, setGName] = useState('');
-  const [gTarget, setGTarget] = useState('');
-  const [gCurrent, setGCurrent] = useState('');
-  const [gDeadline, setGDeadline] = useState('');
-  const [gColor, setGColor] = useState<GoalColor>('teal');
-  const [depositId, setDepositId] = useState<string | null>(null);
-  const [depositVal, setDepositVal] = useState('');
-
-  const handleSaveGoal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const target = Number(gTarget.replace(/[^\d]/g, ''));
-    const current = Number(gCurrent.replace(/[^\d]/g, '') || 0);
-    if (!gName.trim() || !Number.isFinite(target) || target <= 0) return;
-    await onAddGoal({
-      name: gName.trim(),
-      targetAmount: target,
-      currentAmount: current,
-      deadline: gDeadline,
-      color: gColor,
-    });
-    setGName('');
-    setGTarget('');
-    setGCurrent('');
-    setGDeadline('');
-    setShowGoalForm(false);
   };
 
   return (
@@ -271,222 +227,7 @@ export function BudgetsView({
         )}
       </Card>
 
-      {/* Savings Goals / Kantong Tabungan */}
-      <Card className="space-y-5">
-        <SectionHeading
-          title={<>Kantong tabungan<TitleIkon name="celeng" /></>}
-          description="Sisihkan uang untuk tiap tujuan. Uangnya tetap di akun Anda, jadi saldo akun tidak berkurang."
-          action={
-            <button
-              type="button"
-              aria-expanded={showGoalForm}
-              onClick={() => setShowGoalForm((v) => !v)}
-              className={btnSecondary}
-            >
-              <Plus className="h-4 w-4" />
-              Tambah kantong
-            </button>
-          }
-        />
-
-        {showGoalForm && (
-          <form
-            onSubmit={handleSaveGoal}
-            className="p-4 rounded-xl bg-sunken grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
-          >
-            <div>
-              <label htmlFor="goal-name" className={labelClass}>
-                Nama tujuan
-              </label>
-              <input
-                id="goal-name"
-                type="text"
-                value={gName}
-                onChange={(e) => setGName(e.target.value)}
-                placeholder="Misal: Dana Pendidikan"
-                className={fieldClass}
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="goal-target" className={labelClass}>
-                Target (Rp)
-              </label>
-              <input
-                id="goal-target"
-                type="text"
-                inputMode="numeric"
-                value={groupDigits(gTarget)}
-                onChange={(e) => setGTarget(digitsOnly(e.target.value))}
-                className={`${fieldClass} tabular-nums`}
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor="goal-current" className={labelClass}>
-                Saldo awal (Rp)
-              </label>
-              <input
-                id="goal-current"
-                type="text"
-                inputMode="numeric"
-                value={groupDigits(gCurrent)}
-                onChange={(e) => setGCurrent(digitsOnly(e.target.value))}
-                placeholder="0"
-                className={`${fieldClass} tabular-nums`}
-              />
-            </div>
-            <div>
-              <label htmlFor="goal-deadline" className={labelClass}>
-                Target tanggal
-              </label>
-              <input
-                id="goal-deadline"
-                type="date"
-                value={gDeadline}
-                onChange={(e) => setGDeadline(e.target.value)}
-                className={fieldClass}
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={gColor}
-                aria-label="Warna kantong tabungan"
-                onChange={(e) => setGColor(e.target.value as GoalColor)}
-                className="px-2 py-2.5 rounded-xl border-2 border-line-strong bg-surface text-sm text-ink"
-              >
-                <option value="teal">Hijau</option>
-                <option value="sky">Biru</option>
-                <option value="amber">Kuning</option>
-                <option value="rose">Merah</option>
-                <option value="slate">Abu</option>
-              </select>
-              <button
-                type="submit"
-                className={btnPrimary}
-              >
-                Simpan
-              </button>
-            </div>
-          </form>
-        )}
-
-        {goals.length === 0 ? (
-          <p className="text-sm text-ink-3 py-6 text-center">
-            Belum ada kantong tabungan. Buat satu untuk mulai menabung dengan terarah.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-            {goals.map((goal) => {
-              const pct =
-                goal.targetAmount > 0
-                  ? Math.min(100, Math.round((goal.currentAmount / goal.targetAmount) * 100))
-                  : 0;
-              return (
-                <div
-                  key={goal.id}
-                  className="flex flex-col justify-between gap-4 rounded-2xl border-2 border-edge bg-sunken/60 p-5 shadow-card"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-lg font-medium text-ink">{goal.name}</h3>
-                        <p className="text-xs text-ink-3">
-                          {goal.deadline ? `Target ${formatDateId(goal.deadline)}` : 'Tanpa tenggat'}
-                        </p>
-                      </div>
-                      <IconButton
-                        tone="danger"
-                        aria-label={`Hapus kantong ${goal.name}`}
-                        onClick={() =>
-                          askRemoval({
-                            title: `Hapus kantong ${goal.name}?`,
-                            body: `Kantong berisi ${formatRupiah(goal.currentAmount)} ini tidak bisa dikembalikan. Saldo akun tidak berubah.`,
-                            run: () => void onDeleteGoal(goal.id),
-                          })
-                        }
-                        className="-mt-1.5 -mr-1.5"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </IconButton>
-                    </div>
-                    <div className="flex items-end justify-between gap-3">
-                      <p className="font-display text-2xl leading-tight font-semibold text-ink">
-                        {formatRupiah(goal.currentAmount)}
-                        <span className="block font-sans text-sm font-normal text-ink-2">
-                          dari {formatRupiah(goal.targetAmount)}
-                        </span>
-                      </p>
-                      <PiggyBank color={goal.color in GOAL_COLOR ? goal.color : 'teal'} className="-mt-6 -mb-1 h-24 shrink-0" />
-                    </div>
-                    <ProgressBar
-                      value={pct}
-                      color={GOAL_COLOR[goal.color] ?? GOAL_COLOR.teal}
-                      label={`Kantong ${goal.name} terisi`}
-                    />
-                    <p className="text-xs text-ink-2 tabular-nums">
-                      Terisi {pct}%
-                    </p>
-                  </div>
-
-                  {depositId === goal.id ? (
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        const add = Number(depositVal);
-                        setDepositId(null);
-                        setDepositVal('');
-                        if (add > 0) await onFillGoal(goal.id, add);
-                      }}
-                      className="flex items-center gap-2"
-                    >
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        autoFocus
-                        value={groupDigits(depositVal)}
-                        placeholder="Nominal +"
-                        aria-label={`Tambah saldo untuk ${goal.name}`}
-                        onChange={(e) => setDepositVal(digitsOnly(e.target.value))}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
-                      />
-                      <button
-                        type="submit"
-                        className="px-3 py-1.5 rounded-xl border-2 border-cta-edge bg-cta text-on-tint font-display text-[15px] font-medium hover:bg-cta-strong"
-                      >
-                        Tambah
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDepositId(null);
-                          setDepositVal('');
-                        }}
-                        aria-label="Batal tambah saldo"
-                        className="p-2.5 rounded-xl border-2 border-line-strong text-ink-2 hover:bg-sunken-strong"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDepositId(goal.id);
-                        setDepositVal('');
-                      }}
-                      className={`${btnPrimary} self-start px-3.5 py-1.5`}
-                    >
-                      <Plus className="h-4 w-4" />
-                      Isi kantong
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
+      <Pockets onAdd={onAddGoal} onTransfer={onTransfer} onDelete={onDeleteGoal} />
 
       {editing && (
         <CategorySheet

@@ -1,4 +1,4 @@
-import { MAIN_ACCOUNT, emptyWealth, readWealth, sortTransfers } from './accounts';
+import { MAIN_ACCOUNT, emptyWealth, pocketIdOf, readWealth, sortTransfers } from './accounts';
 import { activeBudgets, categoryBook, mergeCategories, ownBudgetId } from './categories';
 import { cleanAmount, cleanDate, cleanText, cleanTransaction, isOwnCategory } from './clean';
 import { SEED_CASH } from './seed-data';
@@ -77,6 +77,20 @@ export function readBackup(text: string, ownerId: string): Backup {
   for (const [id, url] of Object.entries((raw.photos as object) ?? {})) {
     if (typeof url === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(url)) photos[id] = url;
   }
+  const goals = rows(raw.goals)
+    .filter((g) => cleanAmount(g.targetAmount) > 0)
+    .map((g) => ({
+      id: g.id,
+      ownerId,
+      name: cleanText(g.name, BLUEPRINT_LIMITS.goalNameMax) || 'Tabungan',
+      targetAmount: cleanAmount(g.targetAmount),
+      currentAmount: cleanAmount(g.currentAmount),
+      deadline: cleanDate(g.deadline) ?? '',
+      color: GOAL_COLORS.find((c) => c === g.color) ?? 'teal',
+    }));
+  const wealth = readWealth(raw.wealth) ?? emptyWealth();
+  // Setoran ke kantong yang tidak ada akan memotong saldo tanpa tujuan
+  const known = (place: string) => pocketIdOf(place) === null || goals.some((g) => g.id === pocketIdOf(place));
   return {
     exportedAt: cleanText(raw.exportedAt, 40),
     username: cleanText(raw.username, BLUEPRINT_LIMITS.usernameMax),
@@ -92,18 +106,8 @@ export function readBackup(text: string, ownerId: string): Backup {
         ? [{ id: ownBudgetId(category, month) ?? b.id, ownerId, category, limitAmount, month }]
         : [];
     }),
-    goals: rows(raw.goals)
-      .filter((g) => cleanAmount(g.targetAmount) > 0)
-      .map((g) => ({
-        id: g.id,
-        ownerId,
-        name: cleanText(g.name, BLUEPRINT_LIMITS.goalNameMax) || 'Tabungan',
-        targetAmount: cleanAmount(g.targetAmount),
-        currentAmount: cleanAmount(g.currentAmount),
-        deadline: cleanDate(g.deadline) ?? '',
-        color: GOAL_COLORS.find((c) => c === g.color) ?? 'teal',
-      })),
-    wealth: readWealth(raw.wealth) ?? emptyWealth(),
+    goals,
+    wealth: { ...wealth, transfers: wealth.transfers.filter((t) => known(t.from) && known(t.to)) },
   };
 }
 
@@ -151,7 +155,11 @@ export function withoutDemo(data: UserData): UserData {
   return {
     transactions,
     budgets: own(data.budgets),
-    goals: own(data.goals),
+    // Kantong contoh yang sudah diisi sendiri tetap ikut, tanpa isi contohnya
+    goals: data.goals.flatMap((g) => {
+      if (!isSeed(g.id)) return [g];
+      return transfers.some((t) => [t.from, t.to].some((place) => pocketIdOf(place) === g.id)) ? [{ ...g, currentAmount: 0 }] : [];
+    }),
     wealth: {
       accounts: data.wealth.accounts
         .filter((a) => !a.id.startsWith('contoh-') || used.has(a.id))

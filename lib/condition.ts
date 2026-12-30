@@ -1,4 +1,4 @@
-import { accountBalances, overdraftOf } from './accounts';
+import { accountBalances, overdraftOf, savedAmount } from './accounts';
 import { categoryBook } from './categories';
 import {
   computeBudgetOverview,
@@ -74,7 +74,10 @@ export function readCondition(
   const balance = [...balances.values()].reduce((sum, v) => sum + v, 0);
   // Belanja minggu pertama tidak boleh dikalikan empat, jadi paling sedikit dianggap sebulan
   const monthly = totalExpense / (Math.max(30, now - dayNumber(recentFirst) + 1) / 30);
-  const lasts = monthly > 0 ? Math.max(0, balance) / monthly : null;
+  // Uang yang dipindah ke kantong tabungan tetap milik pengguna, jadi menabung tidak memperburuk keadaan
+  const saved = savedAmount(untilToday(wealth.transfers, today));
+  const money = Math.max(0, balance) + saved;
+  const lasts = monthly > 0 ? money / monthly : null;
 
   // Dari beberapa catatan saja, rata-rata sebulan hanya tebakan dan tidak boleh ditampilkan
   const few = recent.length < 5 || now - dayNumber(first) < 6;
@@ -85,13 +88,13 @@ export function readCondition(
   /* Saldo dan berapa lama cukupnya */
   if (balance < 0) {
     add('saldo', 'bad', 'accounts', `Total saldo minus ${formatRupiah(-balance)}. Isi saldo awal akun bila belum, atau catat uang masuk.`);
-  } else if (balance === 0) {
+  } else if (money <= 0) {
     add('saldo', 'bad', 'accounts', 'Total saldo Rp 0. Isi saldo awal akun bila belum, atau catat uang masuk.');
   } else if (lasts === null || few) {
     add('saldo', 'ok', 'accounts', `Saldo sekarang ${formatRupiah(balance)}. Pastikan saldo awal tiap akun sudah benar.`);
   } else {
     const tone = lasts >= 3 ? 'good' : lasts >= 1 ? 'ok' : netBalance >= 0 ? 'warn' : 'bad';
-    add('saldo', tone, 'accounts', `Saldo cukup untuk ${howLong(lasts)}. Rata-rata keluar ${formatRupiah(monthly, true)} sebulan.`);
+    add('saldo', tone, 'accounts', `${saved > 0 ? 'Saldo dan tabungan' : 'Saldo'} cukup untuk ${howLong(lasts)}. Rata-rata keluar ${formatRupiah(monthly, true)} sebulan.`);
   }
 
   /* Uang masuk dibanding uang keluar */
@@ -102,7 +105,7 @@ export function readCondition(
   } else if (netBalance < 0) {
     add('arus', (lasts ?? 0) >= 3 ? 'warn' : 'bad', 'reports', `Dalam 3 bulan terakhir, uang keluar melebihi uang masuk ${formatRupiah(-netBalance)}.`);
   } else if (totalIncome > 0) {
-    const kept = `Dalam 3 bulan terakhir, ${formatRupiah(netBalance)} atau ${savingsRate}% uang masuk bisa ditabung`;
+    const kept = `Dalam 3 bulan terakhir, ${formatRupiah(netBalance)} atau ${savingsRate}% uang masuk tidak terpakai`;
     if (savingsRate >= 20) add('arus', 'good', 'reports', `${kept}.`);
     else add('arus', savingsRate >= 10 ? 'ok' : 'warn', 'reports', `${kept}, masih di bawah target 20%.`);
   }
@@ -116,8 +119,8 @@ export function readCondition(
   const worth = (kind: 'asset' | 'debt') =>
     wealth.items.filter((i) => i.kind === kind).reduce((sum, i) => sum + wealthValueAt(i, today), 0);
   const debts = worth('debt');
-  if (debts > 0 && debts > Math.max(0, balance) + worth('asset')) {
-    add('utang', 'warn', 'reports', `Utang ${formatRupiah(debts)} lebih besar daripada seluruh saldo dan aset.`);
+  if (debts > 0 && debts > money + worth('asset')) {
+    add('utang', 'warn', 'reports', `Utang ${formatRupiah(debts)} lebih besar daripada seluruh saldo, tabungan, dan aset.`);
   }
 
   /* Anggaran bulan ini */

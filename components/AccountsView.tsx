@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { ArrowLeftRight, Check, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
-import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountBalances, overdraftOf } from '@/lib/accounts';
+import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountBalances, overdraftOf, savedAmount } from '@/lib/accounts';
 import { computeSummary, formatRupiah, getTodayDateStr, untilToday } from '@/lib/finance-utils';
 import type { AccountItem, TransferItem } from '@/lib/types';
 import { AccountSheet } from './AccountSheet';
@@ -43,7 +43,7 @@ export function AccountsView({
   onDeleteTransfer: (id: string) => void;
   onShowTransactions: (accountId: string) => void;
 }) {
-  const { wealth, transactions, wealthSynced, mode, saveAccount, deleteAccount } = useStore();
+  const { wealth, transactions, goals, wealthSynced, mode, saveAccount, deleteAccount } = useStore();
   const [editing, setEditing] = useState<AccountItem | 'new' | null>(null);
   const [removing, setRemoving] = useState<AccountItem | null>(null);
   const balances = useMemo(() => accountBalances(wealth, transactions, getTodayDateStr()), [wealth, transactions]);
@@ -52,7 +52,10 @@ export function AccountsView({
   const { totalIncome, totalExpense } = useMemo(() => computeSummary(untilToday(transactions)), [transactions]);
   const opening = wealth.accounts.reduce((sum, a) => sum + a.opening, 0);
   const { accounts, transfers } = wealth;
+  const inPockets = savedAmount(untilToday(transfers));
   const single = accounts.length < 2;
+  /** Transfer butuh dua tempat, dan kantong tabungan termasuk */
+  const alone = single && goals.length === 0;
   /** Akun lain yang saldonya terbesar, untuk menutup akun yang minus */
   const richest = (id: string) =>
     accounts.filter((a) => a.id !== id).sort((a, b) => balances.get(b.id)! - balances.get(a.id)!)[0].id;
@@ -67,7 +70,8 @@ export function AccountsView({
           </FitText>
           <p className="mt-1 text-sm text-ink-2 tabular-nums">
             Saldo awal {formatRupiah(opening)}, ditambah uang masuk {formatRupiah(totalIncome)}, dikurangi uang keluar{' '}
-            {formatRupiah(totalExpense)}.
+            {formatRupiah(totalExpense)}
+            {inPockets !== 0 && ` dan ${formatRupiah(inPockets)} yang disimpan di kantong tabungan`}.
           </p>
           {overdraft > 0 && (
             <p className="mt-1 text-sm font-semibold text-out">
@@ -85,7 +89,7 @@ export function AccountsView({
             <Plus className="h-4 w-4" aria-hidden="true" />
             Tambah akun
           </button>
-          <button type="button" onClick={() => onTransfer()} disabled={single} className={btnSecondary}>
+          <button type="button" onClick={() => onTransfer()} disabled={alone} className={btnSecondary}>
             <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             Transfer
           </button>
@@ -148,7 +152,7 @@ export function AccountsView({
                   <button type="button" onClick={() => onShowTransactions(a.id)} className={linkButton}>
                     Lihat catatan
                   </button>
-                  {!single && (
+                  {!alone && (
                     <button type="button" onClick={() => onTransfer({ from: a.id })} className={linkButton}>
                       Transfer dari sini
                     </button>
@@ -174,19 +178,19 @@ export function AccountsView({
       <Card className="overflow-hidden p-0 sm:p-0">
         <SectionHeading
           title={<>Riwayat transfer<TitleIkon name="transfer" /></>}
-          description="Pindah uang antar akun sendiri, tidak dihitung sebagai pemasukan atau pengeluaran."
+          description="Pindah uang antar akun sendiri dan setoran kantong tabungan, tidak dihitung sebagai pemasukan atau pengeluaran."
           className="px-4 pt-5 pb-3 sm:px-6"
         />
         {transfers.length === 0 ? (
           <p className="border-t border-line px-6 py-8 text-center text-sm text-ink-3">
-            {single
+            {alone
               ? 'Tambahkan akun kedua dulu, lalu Anda bisa memindahkan uang di antaranya.'
               : 'Belum ada transfer. Pilih Transfer untuk memindahkan uang antar akun.'}
           </p>
         ) : (
           <ul className="divide-y divide-line border-t border-line">
             {transfers.map((t) => (
-              <TransferRow key={t.id} transfer={t} accounts={accounts} onEdit={onEditTransfer} onDelete={onDeleteTransfer} />
+              <TransferRow key={t.id} transfer={t} onEdit={onEditTransfer} onDelete={onDeleteTransfer} />
             ))}
           </ul>
         )}

@@ -7,7 +7,6 @@ import {
   BLUEPRINT_LIMITS,
   type BudgetItem,
   type Category,
-  type GoalColor,
   type GoalItem,
   type TransactionItem,
   type TransferItem,
@@ -24,6 +23,8 @@ import {
   MAIN_ACCOUNT,
   accountOf,
   emptyWealth,
+  pocketIdOf,
+  pocketRef,
   readWealth,
   saveAccount as withAccount,
   type AccountInput,
@@ -59,6 +60,7 @@ const LOCAL_OWNER = 'demo-local';
 /** undefined: foto tidak diubah, null: dihapus, Blob: foto baru */
 export type PhotoChange = Blob | null | undefined;
 export type TransferInput = Omit<TransferItem, 'id'>;
+export type GoalInput = Pick<GoalItem, 'name' | 'targetAmount' | 'deadline' | 'color'>;
 
 /** `joinedAt`: tanggal akun dibuat, atau tanggal pertama kali memakai aplikasi tanpa akun */
 export type UserProfile = CloudProfile;
@@ -89,7 +91,8 @@ interface StoreContextValue extends UserData {
   saveWealth: (next: WealthData) => void;
   saveAccount: (input: AccountInput, id?: string) => void;
   deleteAccount: (id: string) => void;
-  saveTransfer: (input: TransferInput, id?: string) => void;
+  /** `settles`: uangnya sudah ada di kantong, jadi bagian yang belum punya akun asal berkurang sebesar itu */
+  saveTransfer: (input: TransferInput, id?: string, settles?: boolean) => void;
   deleteTransfer: (id: string) => void;
   /** Id transaksi yang punya foto di perangkat ini; angkanya berubah saat fotonya diganti */
   photos: Record<string, number>;
@@ -98,15 +101,10 @@ interface StoreContextValue extends UserData {
   deleteTransaction: (id: string) => Promise<void>;
   upsertBudget: (category: Category, limitAmount: number, month?: string) => Promise<void>;
   deleteBudget: (category: Category) => Promise<void>;
-  addGoal: (input: {
-    name: string;
-    targetAmount: number;
-    currentAmount: number;
-    deadline: string;
-    color: GoalColor;
-  }) => Promise<void>;
-  fillGoal: (id: string, amount: number) => Promise<void>;
-  deleteGoal: (id: string) => Promise<void>;
+  /** `first`: isi pertama yang diambil dari sebuah akun */
+  addGoal: (input: GoalInput, first?: Omit<TransferInput, 'to'>) => Promise<void>;
+  /** Isinya kembali ke akun `into` */
+  deleteGoal: (id: string, into?: string) => Promise<void>;
   /** 'empty' menghapus semua catatan, 'demo' menggantinya dengan data contoh */
   resetData: (to: 'empty' | 'demo') => Promise<void>;
   exportBackup: () => Promise<string>;
@@ -124,6 +122,16 @@ function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return `${prefix}-${Date.now()}-${rand}`.replace(/[^a-zA-Z0-9_\-]/g, '');
 }
+
+const toTransfer = (input: TransferInput, id = makeId('tf')): TransferItem => ({
+  id,
+  from: input.from,
+  to: input.to,
+  amount: Math.max(1, cleanAmount(input.amount)),
+  date: cleanDate(input.date) ?? getTodayDateStr(),
+  time: cleanTime(input.time),
+  notes: cleanText(input.notes, BLUEPRINT_LIMITS.notesMax),
+});
 
 function sortTx(items: TransactionItem[]): TransactionItem[] {
   return [...items].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`));
@@ -449,30 +457,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const deleteBudget = useCallback((category: Category) => save([{ do: 'dropBudgetsOf', category }]), [save]);
 
   const addGoal = useCallback<StoreContextValue['addGoal']>(
-    (input) =>
-      save([
-        {
-          do: 'putGoal',
-          item: {
-            id: makeId('goal'),
-            ownerId: owner,
-            name: cleanText(input.name, BLUEPRINT_LIMITS.goalNameMax) || 'Tabungan Baru',
-            targetAmount: Math.max(1, cleanAmount(input.targetAmount)),
-            currentAmount: cleanAmount(input.currentAmount),
-            deadline: cleanDate(input.deadline) ?? '',
-            color: input.color,
-          },
-        },
-      ]),
+    (input, first) => {
+      const item: GoalItem = {
+        id: makeId('goal'),
+        ownerId: owner,
+        name: cleanText(input.name, BLUEPRINT_LIMITS.goalNameMax) || 'Tabungan Baru',
+        targetAmount: Math.max(1, cleanAmount(input.targetAmount)),
+        currentAmount: 0,
+        deadline: cleanDate(input.deadline) ?? '',
+        color: input.color,
+      };
+      return save([
+        { do: 'putGoal', item },
+        ...(first ? [{ do: 'putTransfer' as const, item: toTransfer({ ...first, to: pocketRef(item.id) }) }] : []),
+      ]);
+    },
     [owner, save]
   );
 
-  const fillGoal = useCallback(
-    (id: string, amount: number) => save([{ do: 'fillGoal', id, amount: cleanAmount(amount) }]),
-    [save]
-  );
-
-  const deleteGoal = useCallback((id: string) => save([{ do: 'dropGoal', id }]), [save]);
+  const deleteGoal = useCallback((id: string, into?: string) => save([{ do: 'dropGoal', id, into }]), [save]);
 
   /* ---------- Akun, transfer, aset, kategori ---------- */
 
@@ -491,17 +494,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const deleteAccount = useCallback((id: string) => void save([{ do: 'dropAccount', id }]), [save]);
 
   const saveTransfer = useCallback(
-    (input: TransferInput, id?: string) => {
-      const item: TransferItem = {
-        id: id ?? makeId('tf'),
-        from: input.from,
-        to: input.to,
-        amount: Math.max(1, cleanAmount(input.amount)),
-        date: cleanDate(input.date) ?? getTodayDateStr(),
-        time: cleanTime(input.time),
-        notes: cleanText(input.notes, BLUEPRINT_LIMITS.notesMax),
-      };
-      void save([{ do: 'putTransfer', item }]);
+    (input: TransferInput, id?: string, settles = false) => {
+      const item = toTransfer(input, id);
+      const goal = settles && pocketIdOf(item.to);
+      void save([
+        { do: 'putTransfer', item },
+        ...(goal ? [{ do: 'fillGoal' as const, id: goal, amount: -item.amount }] : []),
+      ]);
     },
     [save]
   );
@@ -667,7 +666,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       upsertBudget,
       deleteBudget,
       addGoal,
-      fillGoal,
       deleteGoal,
       resetData,
       exportBackup,
@@ -708,7 +706,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       upsertBudget,
       deleteBudget,
       addGoal,
-      fillGoal,
       deleteGoal,
       resetData,
       exportBackup,

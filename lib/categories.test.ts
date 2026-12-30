@@ -197,7 +197,7 @@ test('laporan, insight, dan berkas CSV memakai nama yang tampil', () => {
   const items = saveCategory(kopi, 'Hiburan', { name: 'Main', icon: 'donat' });
   const list = [tx({ category: KOPI }), tx({ id: 't2', category: 'Hiburan' })];
   assert.deepEqual(computeCategoryRegionMatrix(list).rows.map((r) => r.category).sort(), ['Hiburan', KOPI].sort());
-  const csv = buildTransactionsCsv(list, [], [], categoryBook(items).name);
+  const csv = buildTransactionsCsv(list, undefined, [], categoryBook(items).name);
   assert.ok(csv.includes('"Kopi"') && csv.includes('"Main"') && !csv.includes(KOPI));
   const { signals } = readCondition(
     { transactions: [tx({ category: KOPI, amount: 60_000 })], budgets: [budget(KOPI)], wealth: { ...emptyWealth(), categories: items } },

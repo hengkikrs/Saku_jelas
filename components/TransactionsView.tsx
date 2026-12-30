@@ -67,7 +67,7 @@ export function TransactionsView({
   onEdit,
   onDelete,
 }: TransactionsViewProps) {
-  const { categories } = useStore();
+  const { categories, goals } = useStore();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income' | 'transfer'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -101,9 +101,9 @@ export function TransactionsView({
     return transfers.filter(
       (t) =>
         (accountFilter === 'all' || t.from === accountFilter || t.to === accountFilter) &&
-        (!q || `transfer ${transferLabel(t, accounts)} ${t.notes}`.toLowerCase().includes(q))
+        (!q || `transfer ${transferLabel(t, { accounts, goals })} ${t.notes}`.toLowerCase().includes(q))
     );
-  }, [transfers, search, typeFilter, categoryFilter, regionFilter, accountFilter, accounts]);
+  }, [transfers, search, typeFilter, categoryFilter, regionFilter, accountFilter, accounts, goals]);
   // Yang tanggalnya belum tiba tetap terdaftar, tetapi belum dijumlahkan, sama seperti saldo akun
   const today = getTodayDateStr();
   const counted = useMemo(() => untilToday(filtered, today), [filtered, today]);
@@ -159,7 +159,7 @@ export function TransactionsView({
     Boolean(search) || typeFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || accountFilter !== 'all';
 
   const handleExportCsv = () =>
-    downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(filtered, accounts, shownTransfers, categories.name));
+    downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(filtered, { accounts, goals }, shownTransfers, categories.name));
 
   const resetFilters = () => {
     setSearch('');
@@ -349,7 +349,6 @@ export function TransactionsView({
                     <TransferRow
                       key={t.id}
                       transfer={t}
-                      accounts={accounts}
                       side={accountFilter}
                       showDate={false}
                       onEdit={onEditTransfer}

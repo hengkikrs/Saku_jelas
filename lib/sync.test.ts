@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accountBalances, emptyWealth, readWealth } from './accounts';
+import { accountBalances, emptyWealth, pocketBalances, pocketRef, readWealth } from './accounts';
 import { emptyData, type UserData } from './backup';
 import { categoryBook } from './categories';
 import { cleanTransaction } from './clean';
@@ -21,7 +21,7 @@ import {
   type Kind,
 } from './sync-data';
 import { memoryStore } from './sync-device';
-import type { BudgetItem, GoalItem, TransactionItem } from './types';
+import type { BudgetItem, GoalItem, TransactionItem, TransferItem } from './types';
 
 /* ---------- Server tiruan dengan aturan yang sama seperti Firestore ---------- */
 
@@ -185,6 +185,7 @@ const settle = async (...devices: ReturnType<typeof device>[]) => {
 
 const tx = (id: string, patch: Partial<TransactionItem> = {}): TransactionItem =>
   cleanTransaction(id, 'u', { title: id, merchant: id, amount: 1000, category: 'Hiburan', date: '2026-12-01', time: '10:00', ...patch });
+const move = (id: string, from: string, to: string): TransferItem => ({ id, from, to, amount: 5, date: '2026-12-01', time: '10:00', notes: '' });
 const goal = (id: string, currentAmount = 0): GoalItem => ({
   id, ownerId: 'u', name: id, targetAmount: 1e6, currentAmount, deadline: '', color: 'teal',
 });
@@ -496,6 +497,7 @@ test('tiga perangkat, perubahan acak, koneksi putus-sambung: semuanya berakhir s
     await devices[0].do({ do: 'putGoal', item: goal('g', 0) });
     await settle(...devices);
     let filled = 0;
+    let deposited = 0;
     const kept = new Set<string>();
     const added = new Set<string>();
     for (let step = 0; step < 40; step++) {
@@ -516,12 +518,19 @@ test('tiga perangkat, perubahan acak, koneksi putus-sambung: semuanya berakhir s
           filled += amount;
           return { do: 'fillGoal', id: 'g', amount };
         },
+        () => {
+          deposited += 7;
+          return { do: 'putTransfer', item: { ...move(`d${id}`, pick(data.wealth.accounts).id, pocketRef('g')), amount: 7 } };
+        },
+        () => ({ do: 'putGoal', item: goal('h', 0) }),
+        () => ({ do: 'putTransfer', item: move(`h${id}`, pick(data.wealth.accounts).id, pocketRef('h')) }),
+        () => ({ do: 'dropGoal', id: 'h', into: pick(data.wealth.accounts).id }),
         () => ({ do: 'putBudget', item: budget(`b${id}`, 1 + rand(900), pick(['Hiburan', 'Transportasi', 'Kesehatan'])) }),
         () => ({ do: 'dropBudgetsOf', category: 'Hiburan' }),
         () => ({ do: 'dropCategory', id: 'Hiburan', into: 'Transportasi' }),
         () => ({ do: 'restoreCategory', id: 'Hiburan' }),
         () => ({ do: 'category', item: { id: `k${id.replace('x', 'y')}zz` as never, name: `K ${id}`, icon: 'lain', color: '#5f9e8f' } }),
-        () => ({ do: 'putTransfer', item: { id: `f${id}`, from: 'utama', to: pick(data.wealth.accounts).id, amount: 5, date: '2026-12-01', time: '10:00', notes: '' } }),
+        () => ({ do: 'putTransfer', item: move(`f${id}`, 'utama', pick(data.wealth.accounts).id) }),
         () => ({ do: 'rename', username: `Nama ${id}` }),
       ];
       const change = options[rand(options.length)]();
@@ -541,7 +550,11 @@ test('tiga perangkat, perubahan acak, koneksi putus-sambung: semuanya berakhir s
       assert.deepEqual([d.view.pending, d.view.refused, d.view.problem], [0, 0, null], `permainan ${game}`);
       assert.deepEqual(plain(d.view.data), truth, `permainan ${game}`);
     }
-    assert.equal(devices[0].view.data.goals[0].currentAmount, filled, 'setoran');
+    assert.equal(devices[0].view.data.goals.find((g) => g.id === 'g')?.currentAmount, filled, 'setoran');
+    assert.equal(pocketBalances(truth.wealth.transfers, '2026-12-31').get('g') ?? 0, deposited, 'setoran dari akun');
+    // Tidak ada uang yang tersangkut di akun atau kantong yang sudah tidak ada
+    const places = new Set([...truth.wealth.accounts.map((a: { id: string }) => a.id), ...truth.goals.map((g: GoalItem) => pocketRef(g.id))]);
+    for (const t of truth.wealth.transfers) assert.ok(places.has(t.from) && places.has(t.to), `${t.from} ke ${t.to} di permainan ${game}`);
     const ids = new Set(truth.wealth.accounts.map((a: { id: string }) => a.id));
     for (const id of kept) assert.ok(ids.has(id), `akun ${id} hilang di permainan ${game}`);
     assert.equal(new Set(devices.map((d) => d.view.profile?.username)).size, 1);

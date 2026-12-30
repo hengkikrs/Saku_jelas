@@ -17,6 +17,7 @@ interface NetWorthProps {
   wealth: WealthData;
   onChange: (next: WealthData) => void;
   onManageAccounts: () => void;
+  onManagePockets: () => void;
 }
 
 
@@ -59,7 +60,7 @@ function AmountForm({
   );
 }
 
-export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: NetWorthProps) {
+export function NetWorth({ transactions, wealth, onChange, onManageAccounts, onManagePockets }: NetWorthProps) {
   const today = getTodayDateStr();
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -193,7 +194,7 @@ export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: N
         />
         <h3 className="mt-4 flex items-baseline justify-between border-b-2 border-line pb-1.5 text-base font-semibold text-ink">
           Aset
-          <span className="tabular-nums">{formatRupiah(now.cash + now.assets, true)}</span>
+          <span className="tabular-nums">{formatRupiah(now.cash + now.savings + now.assets, true)}</span>
         </h3>
         <ul className="divide-y divide-line">
           <li className="py-2.5">
@@ -215,6 +216,19 @@ export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: N
               <span className="w-7 max-sm:hidden" />
             </div>
           </li>
+          {now.savings !== 0 && (
+            <li className="flex items-center gap-1 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold text-ink">Kantong tabungan</p>
+                <p className="truncate text-xs text-ink-3">Disisihkan dari akun Anda</p>
+              </div>
+              <span className="font-bold whitespace-nowrap text-ink tabular-nums">{formatRupiah(now.savings)}</span>
+              <IconButton aria-label="Kelola kantong" title="Kelola kantong" onClick={onManagePockets}>
+                <ChevronRight className="h-4 w-4" />
+              </IconButton>
+              <span className="w-7 max-sm:hidden" />
+            </li>
+          )}
           {assets.map(row)}
         </ul>
         <h3 className="mt-4 flex items-baseline justify-between border-b-2 border-line pb-1.5 text-base font-semibold text-ink">

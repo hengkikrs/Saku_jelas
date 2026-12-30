@@ -4,6 +4,7 @@ import {
   BLUEPRINT_LIMITS,
   type AccountItem,
   type AccountKind,
+  type GoalItem,
   type PaymentMethod,
   type TransactionItem,
   type TransferItem,
@@ -43,6 +44,63 @@ const mainAccount = (opening = 0): AccountItem => ({
   opening,
 });
 
+/* ---------- Kantong tabungan di daftar transfer ---------- */
+
+const POCKET = 'kantong:';
+/** Kantong ditulis dengan awalan supaya tidak pernah tertukar dengan akun. */
+export const pocketRef = (goalId: string) => `${POCKET}${goalId}`;
+export const pocketIdOf = (place: string): string | null => (place.startsWith(POCKET) ? place.slice(POCKET.length) : null);
+const isPocket = (value: unknown): value is string => typeof value === 'string' && /^kantong:[a-zA-Z0-9_-]{1,128}$/.test(value);
+type Route = Pick<TransferItem, 'from' | 'to'>;
+
+/** Isi tiap kantong dari setoran yang sudah tiba tanggalnya, per id kantong. */
+export function pocketBalances(transfers: TransferItem[], date: string): Map<string, number> {
+  const inside = new Map<string, number>();
+  for (const t of transfers) {
+    if (t.date > date) continue;
+    for (const [place, amount] of [[t.from, -t.amount], [t.to, t.amount]] as const) {
+      const id = pocketIdOf(place);
+      if (id) inside.set(id, (inside.get(id) ?? 0) + amount);
+    }
+  }
+  return inside;
+}
+
+/** Yang ditabung lewat transfer ini: setoran ke kantong dikurangi yang diambil kembali. */
+export const savedAmount = (transfers: TransferItem[]): number =>
+  transfers.reduce((sum, t) => sum + (pocketIdOf(t.to) ? t.amount : 0) - (pocketIdOf(t.from) ? t.amount : 0), 0);
+
+export const goalTotal = (goal: GoalItem, pockets: Map<string, number>): number =>
+  goal.currentAmount + (pockets.get(goal.id) ?? 0);
+
+/**
+ * Id kantong yang isinya menjadi minus bila transfer `id` diganti `next` (null: dihapus), atau null bila aman.
+ * Dilihat pada hari kejadiannya, hari ini, dan setelah semua yang bertanggal nanti tiba.
+ */
+export function breaksPocket(transfers: TransferItem[], id: string | undefined, next: TransferItem | null, today: string): string | null {
+  const after = [...transfers.filter((t) => t.id !== id), ...(next ? [next] : [])];
+  for (const date of [today, '9999-12-31']) {
+    const before = pocketBalances(transfers, date);
+    for (const [pocket, amount] of pocketBalances(after, date)) {
+      if (amount < 0 && amount < (before.get(pocket) ?? 0)) return pocket;
+    }
+  }
+  return null;
+}
+
+/** Kantong yang dihapus digantikan akun penerimanya, jadi uangnya kembali ke sana dan jumlah seluruh uang tetap. */
+export function closePocket(wealth: WealthData, goalId: string, into = MAIN_ACCOUNT): WealthData {
+  const pocket = pocketRef(goalId);
+  if (!wealth.transfers.some((t) => t.from === pocket || t.to === pocket)) return wealth;
+  const receiver = wealth.accounts.some((a) => a.id === into) ? into : MAIN_ACCOUNT;
+  return { ...wealth, transfers: reroute(wealth.transfers, pocket, receiver) };
+}
+
+const reroute = (transfers: TransferItem[], place: string, next: string) =>
+  transfers
+    .map((t) => (t.from === place || t.to === place ? { ...t, from: t.from === place ? next : t.from, to: t.to === place ? next : t.to } : t))
+    .filter((t) => t.from !== t.to);
+
 export function emptyWealth(): WealthData {
   return { accounts: [mainAccount()], transfers: [], items: [] };
 }
@@ -81,7 +139,7 @@ export function readWealth(raw: unknown): WealthData | null {
     const amount = cleanAmount(t.amount);
     const date = cleanDate(t.date);
     if (!isId(t.id) || !date || amount <= 0 || t.from === t.to) continue;
-    if (!known.has(String(t.from)) || !known.has(String(t.to))) continue;
+    if (![t.from, t.to].every((place) => known.has(String(place)) || isPocket(place))) continue;
     transfers.push({
       id: t.id,
       from: String(t.from),
@@ -119,19 +177,39 @@ export function accountOf(tx: Pick<TransactionItem, 'accountId'>, accounts: Acco
   return accounts.find((a) => a.id === tx.accountId) ?? accounts[0];
 }
 
-export function transferLabel(transfer: Pick<TransferItem, 'from' | 'to'>, accounts: AccountItem[]): string {
-  const name = (id: string) => accountOf({ accountId: id }, accounts)?.name ?? 'Akun';
-  return `${name(transfer.from)} ke ${name(transfer.to)}`;
+export interface Places {
+  accounts: AccountItem[];
+  goals: GoalItem[];
 }
 
-/** Saldo tiap akun pada tanggal itu. Catatan bertanggal sesudahnya belum dihitung. */
+export function placeName(place: string, { accounts, goals }: Places): string {
+  const pocket = pocketIdOf(place);
+  if (pocket) return `kantong ${goals.find((g) => g.id === pocket)?.name ?? 'yang sudah dihapus'}`;
+  return accountOf({ accountId: place }, accounts)?.name ?? 'Akun';
+}
+
+export function transferLabel(transfer: Route, places: Places): string {
+  const label = `${placeName(transfer.from, places)} ke ${placeName(transfer.to, places)}`;
+  return label[0].toUpperCase() + label.slice(1);
+}
+
+export const transferKind = (transfer: Route): string =>
+  pocketIdOf(transfer.to)
+    ? 'Isi kantong tabungan'
+    : pocketIdOf(transfer.from)
+      ? 'Ambil dari kantong tabungan'
+      : 'Transfer antar akun';
+
+/** Saldo tiap akun pada tanggal itu, tanpa isi kantong tabungan. Catatan bertanggal sesudahnya belum dihitung. */
 export function accountBalances(
   wealth: Pick<WealthData, 'accounts' | 'transfers'>,
   transactions: TransactionItem[],
   date: string
 ): Map<string, number> {
   const balance = new Map(wealth.accounts.map((a) => [a.id, a.opening]));
-  const add = (id: string, amount: number) => balance.set(id, (balance.get(id) ?? 0) + amount);
+  const add = (id: string, amount: number) => {
+    if (!pocketIdOf(id)) balance.set(id, (balance.get(id) ?? 0) + amount);
+  };
   for (const t of transactions) {
     const account = accountOf(t, wealth.accounts);
     if (account && t.date <= date) add(account.id, t.type === 'income' ? t.amount : -t.amount);
@@ -234,14 +312,11 @@ export function saveAccount(
 export function removeAccount(wealth: WealthData, id: string): WealthData {
   const gone = wealth.accounts.find((a) => a.id === id);
   if (!gone || id === MAIN_ACCOUNT) return wealth;
-  const move = (account: string) => (account === id ? MAIN_ACCOUNT : account);
   return {
     ...wealth,
     accounts: wealth.accounts
       .filter((a) => a.id !== id)
       .map((a) => (a.id === MAIN_ACCOUNT ? { ...a, opening: a.opening + gone.opening } : a)),
-    transfers: wealth.transfers
-      .map((t) => ({ ...t, from: move(t.from), to: move(t.to) }))
-      .filter((t) => t.from !== t.to),
+    transfers: reroute(wealth.transfers, id, MAIN_ACCOUNT),
   };
 }

@@ -1,3 +1,4 @@
+import { pocketRef, sortTransfers } from './accounts';
 import type { BudgetItem, GoalItem, TransactionItem, WealthData } from './types';
 
 function daysAgoDate(daysAgo: number): string {
@@ -688,8 +689,8 @@ export function createSeedGoals(ownerId = 'demo-local'): GoalItem[] {
       id: 'seed-g-1',
       ownerId,
       name: 'Dana Darurat (6 Bulan)',
-      targetAmount: 36000000,
-      currentAmount: 21500000,
+      targetAmount: 18000000,
+      currentAmount: 0,
       deadline: daysAgoDate(-180),
       color: 'teal',
     },
@@ -697,8 +698,8 @@ export function createSeedGoals(ownerId = 'demo-local'): GoalItem[] {
       id: 'seed-g-2',
       ownerId,
       name: 'Liburan Keluarga Akhir Tahun',
-      targetAmount: 12000000,
-      currentAmount: 8400000,
+      targetAmount: 6000000,
+      currentAmount: 0,
       deadline: daysAgoDate(-120),
       color: 'sky',
     },
@@ -706,8 +707,8 @@ export function createSeedGoals(ownerId = 'demo-local'): GoalItem[] {
       id: 'seed-g-3',
       ownerId,
       name: 'Upgrade Laptop Kerja',
-      targetAmount: 18000000,
-      currentAmount: 6200000,
+      targetAmount: 9000000,
+      currentAmount: 0,
       deadline: daysAgoDate(-240),
       color: 'amber',
     },
@@ -723,17 +724,38 @@ export function createCompactCloudSeedTransactions(ownerId: string): Transaction
 
 export const SEED_CASH = 1000000;
 
+/** Setoran contoh dari BRI: kantong, nominal, berapa hari lalu */
+const SEED_SAVINGS: [goal: string, amount: number, daysAgo: number][] = [
+  ['seed-g-1', 4000000, 125],
+  ['seed-g-2', 1500000, 110],
+  ['seed-g-1', 1500000, 64],
+  ['seed-g-3', 1200000, 58],
+  ['seed-g-1', 1500000, 34],
+  ['seed-g-2', 1000000, 33],
+  ['seed-g-3', 800000, 27],
+  ['seed-g-1', 1500000, 4],
+];
+
 export function createSeedWealth(): WealthData {
   return {
     accounts: [
       { id: 'utama', name: 'Cash', kind: 'cash', holder: '', number: '', opening: SEED_CASH },
-      { id: 'contoh-bri', name: 'BRI', kind: 'bank', holder: 'Pemilik Contoh', number: '1234 5678 9012', opening: 7200000 },
+      { id: 'contoh-bri', name: 'BRI', kind: 'bank', holder: 'Pemilik Contoh', number: '1234 5678 9012', opening: 7200000 + SEED_SAVINGS.reduce((sum, [, amount]) => sum + amount, 0) },
       { id: 'contoh-ovo', name: 'OVO', kind: 'ewallet', holder: 'Pemilik Contoh', number: '0800 0000 0000', opening: 1300000 },
     ],
-    transfers: [
+    transfers: sortTransfers([
+      ...SEED_SAVINGS.map(([goal, amount, daysAgo], i) => ({
+        id: `seed-tf-kantong-${i + 1}`,
+        from: 'contoh-bri',
+        to: pocketRef(goal),
+        amount,
+        date: daysAgoDate(daysAgo),
+        time: '08:15',
+        notes: '',
+      })),
       { id: 'seed-tf-2', from: 'contoh-bri', to: 'utama', amount: 300000, date: daysAgoDate(9), time: '10:05', notes: 'Tarik tunai ATM' },
       { id: 'seed-tf-1', from: 'contoh-bri', to: 'contoh-ovo', amount: 1000000, date: daysAgoDate(30), time: '08:30', notes: 'Isi ulang OVO' },
-    ],
+    ]),
     items: [
       {
         id: 'wealth-reksadana',

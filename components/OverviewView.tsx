@@ -15,9 +15,9 @@ import {
   PERIOD_TEXT,
   untilToday,
 } from '@/lib/finance-utils';
-import { accountBalances, overdraftOf } from '@/lib/accounts';
+import { accountBalances, overdraftOf, savedAmount } from '@/lib/accounts';
 import { readCondition } from '@/lib/condition';
-import type { AppTab, BudgetItem, PeriodFilter, TransactionItem, WealthData } from '@/lib/types';
+import type { AppTab, BudgetItem, PeriodFilter, TransactionItem, TransferItem, WealthData } from '@/lib/types';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
 import { Ikon, TitleIkon, type IkonName } from './Ikon';
@@ -43,10 +43,13 @@ interface OverviewViewProps {
   /** Catatan pada periode yang dipilih */
   transactions: TransactionItem[];
   allTransactions: TransactionItem[];
+  /** Transfer pada periode yang dipilih, termasuk setoran kantong tabungan */
+  transfers: TransferItem[];
   period: PeriodFilter;
   budgets: BudgetItem[];
   wealth: WealthData;
   onNavigate: (tab: AppTab) => void;
+  onManagePockets: () => void;
   /** Membuka daftar transaksi yang memuat catatan bertanggal nanti */
   onShowUpcoming: () => void;
   onAddNew: () => void;
@@ -99,10 +102,12 @@ function TintCard({
 export function OverviewView({
   transactions,
   allTransactions,
+  transfers,
   period,
   budgets,
   wealth,
   onNavigate,
+  onManagePockets,
   onShowUpcoming,
   onAddNew,
   onOpen,
@@ -116,7 +121,7 @@ export function OverviewView({
   const today = getTodayDateStr();
   const past = useMemo(() => untilToday(allTransactions, today), [allTransactions, today]);
   const upcoming = allTransactions.length - past.length;
-  const { categories: book } = useStore();
+  const { categories: book, goals } = useStore();
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const categories = useMemo(
     () => computeCategoryBreakdown(transactions),
@@ -142,6 +147,10 @@ export function OverviewView({
     [past, budgets, wealth, today]
   );
   const totalBalance = [...balances.values()].reduce((sum, v) => sum + v, 0);
+  const inPockets = savedAmount(untilToday(wealth.transfers, today));
+  const saved = savedAmount(transfers);
+  /** Isi kantong dari sebelum setoran diambil dari akun; tidak bertanggal, jadi tidak bisa ikut periode */
+  const unsourced = goals.reduce((sum, g) => sum + g.currentAmount, 0);
   const overdrawn = wealth.accounts.filter((a) => balances.get(a.id)! < 0);
   // Tiga kotak: akun utama lalu yang saldonya terbesar
   const [mainAccount, ...others] = wealth.accounts;
@@ -189,12 +198,15 @@ export function OverviewView({
   }
 
   const range = PERIOD_TEXT[period];
+  const savedShare = Math.round((saved / summary.totalIncome) * 100);
   const savingsNote =
-    summary.totalIncome === 0
-      ? 'Belum ada uang masuk'
-      : summary.netBalance < 0
-        ? 'Keluar melebihi masuk'
-        : `${summary.savingsRate}% dari uang masuk`;
+    saved === 0
+      ? 'Belum ada setoran'
+      : saved < 0
+        ? 'Lebih banyak diambil'
+        : summary.totalIncome === 0
+          ? 'di kantong tabungan'
+          : `${savedShare || '<1'}% dari uang masuk`;
 
   return (
     <div className="space-y-6">
@@ -212,6 +224,14 @@ export function OverviewView({
               <p className="mt-0.5 text-sm text-ink-2 sm:text-base">
                 Di {wealth.accounts.length} akun, sampai {formatDateId(today)}
               </p>
+              {inPockets > 0 && (
+                <p className="text-sm text-ink-2 tabular-nums sm:text-base">
+                  {formatRupiah(inPockets)} lagi di{' '}
+                  <button type="button" onClick={onManagePockets} className={`${linkButton} sm:text-base`}>
+                    kantong tabungan
+                  </button>
+                </p>
+              )}
               {upcoming > 0 && (
                 <p className="mt-1 text-sm text-ink-3">
                   {upcoming} catatan bertanggal nanti belum dihitung.{' '}
@@ -247,12 +267,26 @@ export function OverviewView({
             />
             <TintCard
               label="Ditabung"
-              value={formatRupiah(summary.netBalance)}
+              value={formatRupiah(saved)}
               note={savingsNote}
               icon="celeng"
               className="border-cta-edge bg-cta"
             />
           </dl>
+          {summary.transactionCount > 0 && (
+            <p className="mt-3 text-sm text-ink-2 tabular-nums sm:text-[15px]">
+              {summary.netBalance >= 0 ? 'Masuk dikurangi keluar, tersisa ' : 'Uang keluar melebihi uang masuk '}
+              <strong className="font-bold text-ink">{formatRupiah(Math.abs(summary.netBalance))}</strong>.
+            </p>
+          )}
+          {unsourced > 0 && (
+            <p className="mt-3 rounded-xl bg-warn-soft px-3.5 py-2.5 text-sm text-warn tabular-nums">
+              {formatRupiah(unsourced)} di kantong tabungan belum dihitung di sini karena akun asalnya belum dicatat.{' '}
+              <button type="button" onClick={onManagePockets} className={linkButton}>
+                Pilih akunnya
+              </button>
+            </p>
+          )}
           </section>
 
           <Card className="p-4 sm:p-5">

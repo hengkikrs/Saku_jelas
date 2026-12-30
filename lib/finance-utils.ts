@@ -1,4 +1,4 @@
-import { accountOf, transferLabel } from './accounts';
+import { accountOf, transferKind, transferLabel, type Places } from './accounts';
 import { getTodayDateStr } from './dates';
 import { regionOf } from './geo';
 import {
@@ -580,10 +580,10 @@ export function sanitizeCsvCell(value: string | number): string {
   return `"${trimmed}"`;
 }
 
-/** `accounts` menambah kolom Akun; `transfers` ditulis sebagai baris bertipe Transfer. */
+/** `places` memberi nama akun dan kantong; `transfers` ditulis sebagai baris bertipe Transfer. */
 export function buildTransactionsCsv(
   transactions: TransactionItem[],
-  accounts: AccountItem[] = [],
+  places: Places = { accounts: [], goals: [] },
   transfers: TransferItem[] = [],
   categoryName: (id: Category) => string = (id) => id
 ): string {
@@ -614,7 +614,7 @@ export function buildTransactionsCsv(
       t.merchant,
       categoryName(t.category),
       t.paymentMethod,
-      accountOf(t, accounts)?.name ?? '',
+      accountOf(t, places.accounts)?.name ?? '',
       regionOf(t),
       t.location,
       t.lat ?? '',
@@ -628,8 +628,8 @@ export function buildTransactionsCsv(
       t.date,
       t.time,
       'Transfer',
-      'Transfer antar akun',
-      transferLabel(t, accounts),
+      transferKind(t),
+      transferLabel(t, places),
       '', '', '', '', '', '', '',
       t.amount,
       '',

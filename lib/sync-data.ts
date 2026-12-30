@@ -1,4 +1,4 @@
-import { MAIN_ACCOUNT, emptyWealth, readWealth, removeAccount, sortTransfers } from './accounts';
+import { MAIN_ACCOUNT, closePocket, emptyWealth, pocketIdOf, readWealth, removeAccount, sortTransfers } from './accounts';
 import { emptyData, type UserData } from './backup';
 import { FALLBACK, categoryBook, removeCategory, restoreCategory } from './categories';
 import { cleanAmount } from './clean';
@@ -27,8 +27,9 @@ export type Change =
   | { do: 'dropBudget'; id: string }
   | { do: 'dropBudgetsOf'; category: Category }
   | { do: 'putGoal'; item: GoalItem }
-  | { do: 'dropGoal'; id: string }
-  /** Selisih, supaya setoran dari dua perangkat sama-sama terhitung */
+  /** `into`: akun yang menerima kembali isinya, kalau tidak ada akun utama */
+  | { do: 'dropGoal'; id: string; into?: string }
+  /** Mengubah isi yang tidak berasal dari akun, sebagai selisih supaya dua perangkat tidak saling menimpa */
   | { do: 'fillGoal'; id: string; amount: number }
   | { do: 'account'; id: string; set: Partial<AccountItem>; fresh?: true }
   | { do: 'dropAccount'; id: string }
@@ -71,7 +72,7 @@ function putCategory(items: CategoryItem[] = [], item: CategoryItem): CategoryIt
   return [...items, twin && !item.into ? { ...item, into: twin } : item];
 }
 
-function applyToWealth(wealth: WealthData, c: Change): WealthData {
+function applyToWealth(wealth: WealthData, c: Change, hasGoal: (id: string) => boolean): WealthData {
   switch (c.do) {
     case 'account': {
       const old = wealth.accounts.find((a) => a.id === c.id);
@@ -83,8 +84,11 @@ function applyToWealth(wealth: WealthData, c: Change): WealthData {
     case 'dropAccount':
       return removeAccount(wealth, c.id);
     case 'putTransfer': {
+      // Kantongnya sudah dihapus perangkat lain: uangnya tetap di akun
+      const pockets = [c.item.from, c.item.to].map(pocketIdOf);
+      if (pockets.some((id) => id && !hasGoal(id))) return wealth;
       // Akun yang sudah dihapus perangkat lain isinya pindah ke akun utama
-      const known = (id: string) => (wealth.accounts.some((a) => a.id === id) ? id : MAIN_ACCOUNT);
+      const known = (id: string) => (pocketIdOf(id) || wealth.accounts.some((a) => a.id === id) ? id : MAIN_ACCOUNT);
       const item = { ...c.item, from: known(c.item.from), to: known(c.item.to) };
       const rest = without(wealth.transfers, item.id);
       return { ...wealth, transfers: item.from === item.to ? rest : sortTransfers([item, ...rest]) };
@@ -142,6 +146,7 @@ export function applyChanges(data: UserData, changes: Change[]): UserData {
     (touched[kind] ??= new Map((data[kind] as Doc[]).map((x) => [x.id, x]))) as Map<string, T>;
   let budgetIds: Map<string, string> | null = null;
   let wealth = data.wealth;
+  const hasGoal = (id: string) => (touched.goals ? touched.goals.has(id) : data.goals.some((g) => g.id === id));
 
   for (const c of changes) {
     switch (c.do) {
@@ -172,6 +177,7 @@ export function applyChanges(data: UserData, changes: Change[]): UserData {
         break;
       case 'dropGoal':
         map('goals').delete(c.id);
+        wealth = closePocket(wealth, c.id, c.into);
         break;
       case 'fillGoal': {
         const goal = map<GoalItem>('goals').get(c.id);
@@ -179,7 +185,7 @@ export function applyChanges(data: UserData, changes: Change[]): UserData {
         break;
       }
       default:
-        wealth = applyToWealth(wealth, c);
+        wealth = applyToWealth(wealth, c, hasGoal);
     }
   }
   const list = <K extends Kind>(kind: K) => (touched[kind] ? [...touched[kind].values()] : data[kind]) as UserData[K];
