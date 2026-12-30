@@ -13,7 +13,7 @@ import {
   searchAddress,
   type Precision,
 } from '@/lib/maps-link';
-import { placeLabel, type PlaceHit } from '@/lib/place-search';
+import { placeFromAddress, placeLabel, type PlaceHit } from '@/lib/place-search';
 import { BLUEPRINT_LIMITS } from '@/lib/types';
 import { Ikon } from './Ikon';
 import { lazyPart } from './lazy';
@@ -165,7 +165,8 @@ export function LocationField({
     if (place.point) {
       return choose(place.point, `Titik dari Google Maps${place.name ? `: ${place.name}` : ''}.`, name);
     }
-    const found = await searchAddress(place.address, signal);
+    const listed = await placeFromAddress(place.address, point ?? lastPoint()).catch(() => null);
+    const found = listed ? { point: listed.point, precision: 'place' as const } : await searchAddress(place.address, signal);
     if (signal.aborted) return;
     if (!found) {
       if (name) callbacks.current.onPlace({ label: name, region: '' }, true);

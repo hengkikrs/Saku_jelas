@@ -98,3 +98,16 @@ test('baris diskon dari AI tidak menjadi barang', () => {
   // "-" di belakang koma adalah cara menulis harga, bukan minus
   assert.deepEqual(readAiReceipt({ ...base, items: [{ name: 'Teh', qty: 1, price: 'Rp12.500,-' }] }, now)!.items.map((i) => i.price), [12500]);
 });
+
+test('belanja di minimarket tetap Belanja Harian walau isinya makanan', () => {
+  const of = (merchant: string, category: string) => readAiReceipt({ ...base, merchant, category }, now)!.category;
+  for (const shop of ['INDOMARET POINT TEBET', 'LAWSON', 'SUPER INDO PANCORAN', 'Alfamidi Super', 'ALL FRESH', 'FAMILYMART SCBD', 'Circle-K']) {
+    assert.equal(of(shop, 'Makanan & Minuman'), 'Belanja Harian', shop);
+    assert.equal(of(shop, 'Lainnya'), 'Belanja Harian', shop);
+  }
+  // Token listrik yang dibayar di minimarket tetap tagihan, dan rumah makan tetap makanan
+  assert.equal(of('INDOMARET KEMANG', 'Tagihan & Utilitas'), 'Tagihan & Utilitas');
+  assert.equal(of('KOPI KENANGAN', 'Makanan & Minuman'), 'Makanan & Minuman');
+  assert.equal(of('RM SEDERHANA', 'Makanan & Minuman'), 'Makanan & Minuman');
+  assert.equal(of('RM SEDERHANA', 'makanan & minuman '), 'Makanan & Minuman');
+});

@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Loader2, Search } from 'lucide-react';
+import { ExternalLink, Loader2, Search } from 'lucide-react';
 import type { GeoPoint } from '@/lib/geo';
-import { suggestPlaces, searchPlaces, warmPlaces, type PlaceHit } from '@/lib/place-search';
+import { googleMapsSearch, suggestPlaces, searchPlaces, warmPlaces, type PlaceHit } from '@/lib/place-search';
 import { BLUEPRINT_LIMITS } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Ikon } from './Ikon';
@@ -251,6 +251,18 @@ export function PlaceSearch({
             )}
           </ul>
           {note && <p className="px-3 py-2.5 text-sm text-ink-2">{note}</p>}
+          <a
+            href={googleMapsSearch(text)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2.5 border-t border-line px-3 py-2 text-left hover:bg-sunken"
+          >
+            <ExternalLink className="mx-2 h-4 w-4 shrink-0 text-ink-2" aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block text-sm font-bold text-brand-ink">Cari di Google Maps</span>
+              <span className="block text-xs text-ink-3">Salin tautan tempatnya, lalu tempel di kolom ini.</span>
+            </span>
+          </a>
           <p className="border-t border-line bg-sunken/60 px-3 py-1.5 text-xs text-ink-3">
             Data tempat dari Overture Maps dan OpenStreetMap
           </p>

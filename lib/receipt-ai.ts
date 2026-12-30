@@ -2,7 +2,7 @@ import { cleanAmount, cleanDate, cleanText } from './clean';
 import { getTodayDateStr } from './dates';
 import { normalizeDistrict } from './finance-utils';
 import { settleReceipt, type Discount } from './receipt-sums';
-import { receiptTitle, tidyCase } from './receipt-text';
+import { isGrocer, receiptTitle, tidyCase } from './receipt-text';
 import {
   BLUEPRINT_LIMITS,
   EXPENSE_CATEGORIES,
@@ -33,6 +33,16 @@ const name = (value: unknown, max: number) => {
   const raw = text(value, max);
   return raw && raw === raw.toUpperCase() ? tidyCase(raw) : raw;
 };
+
+/**
+ * Isi belanjaan minimarket sering berupa makanan, lalu AI menganggapnya jajan dan anggaran Belanja Harian tidak
+ * berkurang. Yang menentukan tokonya; tagihan yang dibayar di sana tetap tagihan.
+ */
+function categoryOf(raw: unknown, merchant: string): ExpenseCategory {
+  const said = text(raw, 40).toLowerCase();
+  const category = EXPENSE_CATEGORIES.find((c) => c.toLowerCase() === said) ?? 'Lainnya';
+  return ['Makanan & Minuman', 'Lainnya'].includes(category) && isGrocer(merchant) ? 'Belanja Harian' : category;
+}
 
 /** Merapikan jawaban AI menjadi isian yang sama dengan hasil Tesseract; null bila bukan struk. */
 export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResult | null {
@@ -75,7 +85,6 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
   const time = /^([01]\d|2[0-3]):[0-5]\d/.exec(text(raw.time, 8))?.[0];
   const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const paymentMethod = PAYMENT_METHODS.find((m) => m === raw.paymentMethod) ?? ('Tunai' satisfies PaymentMethod);
-  const category = EXPENSE_CATEGORIES.find((c) => c === raw.category) ?? ('Lainnya' satisfies ExpenseCategory);
 
   const missing: OcrReceiptResult['missing'] = [];
   if (!total) missing.push('total');
@@ -94,7 +103,7 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
     discount,
     total,
     paymentMethod,
-    category,
+    category: categoryOf(raw.category, merchant),
     items,
     rawText: '',
     confidence,

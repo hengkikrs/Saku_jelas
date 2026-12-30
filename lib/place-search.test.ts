@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { placeLabel, rankPlaces, shardsFor, suggestPlaces, wordsOf } from './place-search';
+import { cellsNear, googleMapsSearch, placeFromAddress, placeLabel, rankPlaces, shardsFor, suggestPlaces, wordsOf } from './place-search';
 
 const jakarta = { lat: -6.2, lng: 106.82 };
 const bandung = { lat: -6.915, lng: 107.61 };
@@ -54,7 +54,7 @@ test('satu kata hanya mengunduh sedikit berkas, dan sekali saja', async () => {
   const before = asked.length;
   await names('malioboro');
   assert.equal(asked.length, before);
-  assert.ok(asked.every((url) => /^\/tempat\/v1\/(indeks|\d+)\.json$/.test(url)));
+  assert.ok(asked.every((url) => /^\/tempat\/v2\/(indeks\.json|(wilayah|\d+)\.gz)$/.test(url)));
 });
 
 test('tempat yang pernah dicatat muncul lebih dulu', async () => {
@@ -72,4 +72,59 @@ test('tulisan lokasi tidak mengulang nama daerah', () => {
   const at = { region: '', point: jakarta };
   assert.equal(placeLabel({ name: 'Monas', area: 'Gambir, Jakarta Pusat', ...at }), 'Monas, Gambir, Jakarta Pusat');
   assert.equal(placeLabel({ name: 'Tebet', area: 'Tebet, Jakarta Selatan', ...at }), 'Tebet, Jakarta Selatan');
+});
+
+test('tempat kecil sehari-hari ikut terdaftar', async () => {
+  const has = async (text: string, near: typeof jakarta, name: RegExp) =>
+    assert.ok((await names(text, near)).some((n) => name.test(n)), `${text}: ${await names(text, near)}`);
+  await has('gultik blok m', jakarta, /^Gultik Blok M \| Kebayoran Baru/);
+  await has('toko kopi tuku', jakarta, /^Toko Kopi Tuku \| .*Jakarta/);
+  await has('batagor kingsley', bandung, /^Batagor Kingsley \| .*Bandung/);
+  await has('cuanki serayu', bandung, /Serayu.* \| .*Bandung/);
+  await has('sate klathak pak pong', jakarta, /Pak Pong \| Pleret, Bantul/);
+  // Kata yang ditulis sambung, dan satu kata yang meleset
+  assert.ok((await names('superindo')).filter((n) => /^Super ?indo.*Jakarta/i.test(n)).length >= 4);
+  await has('superindo pancoran', jakarta, /^Super Indo.*Pancoran, Jakarta Selatan/);
+  await has('sambal bu rudy', { lat: -7.265, lng: 112.745 }, /Bu Rudy.* \| .*Surabaya/);
+});
+
+test('nama yang dipakai ribuan tempat dicari di sekitar pengguna, atau di wilayah yang disebut', async () => {
+  for (const [near, area] of [[jakarta, /Jakarta/], [bandung, /Bandung/]] as const) {
+    const found = await suggestPlaces('indomaret', near);
+    assert.equal(found.length, 6);
+    assert.ok(found.every((p) => /indomaret/i.test(p.name)) && found.filter((p) => area.test(p.region)).length >= 4, JSON.stringify(found));
+  }
+  // Belum selesai diketik
+  assert.ok((await names('indomar', bandung)).some((n) => /^Indomaret.*Bandung/.test(n)));
+  assert.ok((await names('indomaret tebet', bandung)).every((n) => /tebet/i.test(n)));
+  assert.ok((await names('indomaret depok sleman')).some((n) => /Depok, Sleman$/.test(n)));
+  // Yang paling dikenal tetap ditemukan dari kota lain
+  assert.ok((await names('universitas indonesia', { lat: -7.265, lng: 112.745 })).some((n) => /^Universitas Indonesia.*Depok/.test(n)));
+});
+
+test('sekali mengetik hanya mengunduh sedikit', async () => {
+  for (const text of ['kopi', 'warung bu sri', 'toko sumber rejeki jaya', 'indomaret bandung', 'bank bca']) {
+    const before = asked.length;
+    await names(text, { lat: -7.8, lng: 110.36 });
+    assert.ok(asked.length - before <= 9, `${text}: ${asked.length - before} berkas`);
+  }
+});
+
+test('memilih bagian peta terdekat', () => {
+  const cells = [[-640, 10670, -620, 10690, 1], [-700, 10750, -680, 10770, 2], [-810, 11520, -800, 11530, 3]] as [number, number, number, number, number][];
+  assert.deepEqual(cellsNear(cells, jakarta, 1), [1]);
+  assert.deepEqual(cellsNear(cells, bandung, 2), [2, 1]);
+});
+
+test('alamat dari tautan Google Maps dicocokkan dengan daftar', async () => {
+  const hit = await placeFromAddress('Toko Kopi Tuku, Jl. Cipete Raya No.7, Cipete Sel., Kec. Cilandak, Kota Jakarta Selatan, DKI Jakarta 12410', bandung);
+  assert.ok(!hit || /Cilandak/.test(hit.area));
+  const oen = await placeFromAddress('Toko Oen, Jl. Pemuda No.52, Bangunharjo, Kec. Semarang Tengah, Kota Semarang, Jawa Tengah 50138', jakarta);
+  assert.equal(oen?.area, 'Semarang Tengah, Semarang');
+  // Nama yang sama di kota lain tidak dianggap tempat itu
+  assert.equal(await placeFromAddress('Toko Oen, Jl. Entah, Kec. Cilacap Utara, Kabupaten Cilacap', jakarta), null);
+});
+
+test('pencarian Google Maps', () => {
+  assert.equal(googleMapsSearch(' bakso pak nan & es '), 'https://www.google.com/maps/search/?api=1&query=bakso+pak+nan+%26+es');
 });

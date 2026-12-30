@@ -379,6 +379,8 @@ const BRANDS: [string, ExpenseCategory][] = [
   ['Superindo', 'Belanja Harian'], ['Hypermart', 'Belanja Harian'], ['Transmart', 'Belanja Harian'],
   ['Lawson', 'Belanja Harian'], ['FamilyMart', 'Belanja Harian'], ['Circle K', 'Belanja Harian'],
   ['Lotte Mart', 'Belanja Harian'], ['Ranch Market', 'Belanja Harian'], ['Hero Supermarket', 'Belanja Harian'],
+  ['Farmers Market', 'Belanja Harian'], ['Food Hall', 'Belanja Harian'], ['Grand Lucky', 'Belanja Harian'],
+  ['Lotte Grosir', 'Belanja Harian'], ['Indogrosir', 'Belanja Harian'], ['All Fresh', 'Belanja Harian'],
   ['Pertamina', 'Transportasi'], ['Pertamax', 'Transportasi'], ['Pertalite', 'Transportasi'], ['Shell', 'Transportasi'],
   ['Gojek', 'Transportasi'], ['Bluebird', 'Transportasi'], ['Transjakarta', 'Transportasi'],
   ['Starbucks', 'Makanan & Minuman'], ['Kopi Kenangan', 'Makanan & Minuman'], ['Janji Jiwa', 'Makanan & Minuman'],
@@ -414,16 +416,26 @@ export function tidyCase(raw: string): string {
     .join(' ');
 }
 
+function brandIn(text: string): [string, ExpenseCategory] | null {
+  const words = wordsOf(text);
+  for (const brand of BRANDS) {
+    const key = brand[0].toLowerCase().replace(/[^a-z]/g, '');
+    // Satu kata lebih: "SUPER INDO" dan "FAMILY MART" kadang ditulis terpisah
+    const span = brand[0].split(' ').length + 1;
+    for (let i = 0; i < words.length; i++) {
+      for (let n = 1; n <= span; n++) if (near(words.slice(i, i + n).join(''), key, key.length >= 7 ? 1 : 0)) return brand;
+    }
+  }
+  return null;
+}
+
+/** Minimarket atau supermarket yang dikenal dari namanya. */
+export const isGrocer = (merchant: string) => brandIn(merchant)?.[1] === 'Belanja Harian';
+
 function findBrand(lines: ReceiptLine[]): [string, ExpenseCategory] | null {
   for (const { text } of lines) {
-    const words = wordsOf(text);
-    for (const brand of BRANDS) {
-      const key = brand[0].toLowerCase().replace(/[^a-z]/g, '');
-      const span = brand[0].split(' ').length;
-      for (let i = 0; i < words.length; i++) {
-        for (let n = 1; n <= span; n++) if (near(words.slice(i, i + n).join(''), key, key.length >= 7 ? 1 : 0)) return brand;
-      }
-    }
+    const brand = brandIn(text);
+    if (brand) return brand;
   }
   return null;
 }

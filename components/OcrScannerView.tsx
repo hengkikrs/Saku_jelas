@@ -31,6 +31,8 @@ import {
   type ReceiptRead,
 } from '@/lib/receipt-read';
 import { ScanError, stopScanner, warmScanner } from '@/lib/receipt-scan';
+import { cn } from '@/lib/utils';
+import { budgetEffect } from '@/lib/budget-effect';
 import { MAIN_ACCOUNT, accountBalances, guessAccount } from '@/lib/accounts';
 import { emptyItems, writeItems } from '@/lib/receipt-sums';
 import { AccountSelect } from './AccountSelect';
@@ -97,7 +99,7 @@ export function OcrScannerView({
   const [merchant, setMerchant] = useState('');
   const [title, setTitle] = useState('');
   const [total, setTotal] = useState('');
-  const { wealth, transactions, categories } = useStore();
+  const { wealth, transactions, budgets, categories } = useStore();
   const [category, setCategory] = useState<Category>(() => categories.resolve('Makanan & Minuman'));
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('QRIS');
   const balances = accountBalances(wealth, transactions, getTodayDateStr());
@@ -204,6 +206,8 @@ export function OcrScannerView({
     setShowRawText(false);
   };
 
+  const effect = budgetEffect({ budgets, transactions, book: categories }, { category, amount: Number(total), date });
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const numericTotal = Number(total.replace(/[^\d]/g, ''));
@@ -234,7 +238,7 @@ export function OcrScannerView({
       // Dikosongkan supaya struk yang sama tidak tersimpan dua kali
       handleReset();
       setSaveNotice(
-        `Transaksi "${merchant.trim()}" sebesar ${formatRupiah(numericTotal)} berhasil disimpan!`
+        `Transaksi "${merchant.trim()}" sebesar ${formatRupiah(numericTotal)} berhasil disimpan! ${effect.after}`
       );
     } catch {
       setScanError('Gagal menyimpan transaksi hasil pindai. Coba lagi.');
@@ -569,6 +573,24 @@ export function OcrScannerView({
                   </select>
                 </div>
               </div>
+
+              {ocrResult && date && Number(total) > 0 && (
+                <p
+                  id="ocr-effect"
+                  role="status"
+                  className={cn(
+                    'flex items-start gap-2.5 rounded-xl border-2 px-3.5 py-2.5 text-sm',
+                    effect.elsewhere ? 'border-warn/30 bg-warn-soft text-warn' : 'border-line-strong bg-sunken/60 text-ink-2'
+                  )}
+                >
+                  {effect.elsewhere ? (
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Ikon name="target" className="-my-1 h-8 w-8 shrink-0" />
+                  )}
+                  <span className="min-w-0">{effect.before}</span>
+                </p>
+              )}
 
               {ocrResult && (
                 <ItemsEditor

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Membuat public/tempat/v1: daftar tempat untuk saran di kolom "Cari nama tempat".
+"""Membuat public/tempat/v2: daftar tempat untuk saran di kolom "Nama tempat".
 
 Sumbernya unduhan massal Overture Maps (https://docs.overturemaps.org), jadi tidak
 ada layanan pencarian yang dibebani saat pengguna mengetik.
@@ -8,15 +8,20 @@ ada layanan pencarian yang dibebani saat pengguna mengetik.
 
 Butuh: pip install duckdb shapely
 Pakai: python3 scripts/buat-tempat.py <folder kerja> [versi rilis]
-Berkas mentahnya disimpan di folder kerja dan dipakai lagi bila sudah ada.
+Berkas mentahnya disimpan di folder kerja dan dipakai lagi bila sudah ada. Bila daftarnya dibuat ulang, ganti juga nama
+folder v2 di sini dan di lib/place-search.ts: browser pengguna menyimpan isinya setahun.
 
-Isi hasilnya:
-  indeks.json  {"s": [kata pertama tiap potongan], "u": [kata umum]}
-  <n>.json     {"a": [nama wilayah], "t": [[nama, wilayah, lat*1e4, lng*1e4, bobot], ...]}
-Satu tempat ada di potongan setiap kata namanya, kecuali kata umum seperti "toko".
+Isi hasilnya, dibaca lib/place-search.ts:
+  indeks.json  {"s": [kata pertama tiap potongan], "b": {kata ramai: [berkas pilihan, [selatan, barat, utara, timur, berkas], ...]},
+                "u": [kata yang tidak dijadikan kunci]}
+  wilayah.gz   [["kecamatan, kota" atau "kota", lat*1e4, lng*1e4], ...]
+  <n>.gz       {"a": [nama wilayah], "t": [[nama, wilayah, lat*1e4, lng*1e4, bobot], ...]}
+Satu tempat ada di potongan tiga kata paling langka dari namanya. Kata yang dipakai ribuan tempat ("kopi", "indomaret")
+dibagi lagi menurut letaknya, sehingga yang diunduh hanya yang di sekitar pengguna, ditambah satu berkas berisi
+tempat paling dikenal se-Indonesia untuk kata itu.
 """
+import gzip
 import json
-import math
 import os
 import re
 import sys
@@ -28,9 +33,12 @@ from shapely import STRtree, from_wkb, get_x, get_y, point_on_surface, points
 
 WORK = sys.argv[1]
 RELEASE = sys.argv[2] if len(sys.argv) > 2 else '2026-12-16.0'
-OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'tempat', 'v1')
+OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'tempat', 'v2')
 S3 = f's3://overturemaps-us-west-2/release/{RELEASE}'
-SHARD_BYTES = 170_000
+SHARD_BYTES = 150_000
+# Kunci paling banyak per tempat, dan isi berkas pilihan untuk kata ramai
+KEYS = 3
+BEST = 900
 
 con = duckdb.connect()
 
@@ -45,13 +53,12 @@ def fetch(name, query):
     return f"'{path}'"
 
 
-places = fetch('id.parquet', f"""
-  SELECT names.primary nama, taxonomy.primary jenis, taxonomy.hierarchy susunan, confidence yakin,
-         operating_status status, brand.names.primary merek, addresses[1].freeform alamat, addresses[1].locality kota,
-         round((bbox.xmin + bbox.xmax) / 2, 5) lng, round((bbox.ymin + bbox.ymax) / 2, 5) lat, len(sources) sumber
+places = fetch('tempat.parquet', f"""
+  SELECT names.primary nama, taxonomy.primary jenis, confidence yakin, operating_status status, brand.names.primary merek,
+         round((bbox.xmin + bbox.xmax) / 2, 5) lng, round((bbox.ymin + bbox.ymax) / 2, 5) lat
   FROM read_parquet('{S3}/theme=places/type=place/*')
   WHERE bbox.xmin BETWEEN 94.9 AND 141.1 AND bbox.ymin BETWEEN -11.1 AND 6.1
-    AND addresses[1].country = 'ID' AND confidence >= 0.6 AND names.primary IS NOT NULL""")
+    AND addresses[1].country = 'ID' AND confidence >= 0.3 AND names.primary IS NOT NULL""")
 areas = fetch('div.parquet', f"""
   SELECT id, division_id, names.primary nama, subtype, class, admin_level, region, is_land,
          ST_AsWKB(ST_SimplifyPreserveTopology(geometry, 0.0015)) g
@@ -63,14 +70,15 @@ LANDMARK = {'train_station', 'metro_station', 'airport', 'shopping_mall', 'monum
 PUBLIC = {'hospital', 'college_university', 'market', 'farmers_market', 'park', 'beach', 'bus_station', 'supermarket',
           'movie_theater', 'tourist_attraction', 'national_park', 'water_park', 'convenience_store',
           'gas_station', 'public_plaza', 'aquarium', 'convention_center'}
-LODGING = {'hotel', 'resort', 'villa', 'homestay', 'lodging', 'bed_and_breakfast', 'hostel', 'guest_house', 'inn', 'service_apartment'}
-SKIP = {'river', 'geographic_entities', 'home_developer', 'party_and_event_planning', 'mountain', 'lake', 'island',
-        'real_estate_service', 'corporate_or_business_office', 'social_or_community_service', 'private_residence',
-        'government_office', 'muslim_place_of_worship', 'christian_place_of_worship', 'place_of_worship',
-        'elementary_school', 'middle_school', 'high_school', 'preschool', 'school', 'education', 'religious_school',
-        'religious_organization', 'community_and_government', 'professional_service', 'manufacturer', 'lodge',
-        'travel_service', 'tour_operator', 'social_service_organization', 'campus_building', 'police_station'}
-
+# Bukan tempat orang membayar
+SKIP = {'river', 'geographic_entities', 'mountain', 'lake', 'island', 'private_residence'}
+# Jarang dipakai mencatat uang, jadi hanya yang datanya meyakinkan
+RARE = {'home_developer', 'party_and_event_planning', 'real_estate_service', 'corporate_or_business_office',
+        'social_or_community_service', 'government_office', 'muslim_place_of_worship', 'christian_place_of_worship',
+        'place_of_worship', 'elementary_school', 'middle_school', 'high_school', 'preschool', 'school', 'education',
+        'religious_school', 'religious_organization', 'community_and_government', 'professional_service', 'manufacturer',
+        'social_service_organization', 'campus_building', 'historic_site', 'media_news_company'}
+STOP = {'di', 'dan', 'the', 'of', 'and', 'jl', 'jalan', 'pt', 'cv', 'ud', 'tbk', 'by', 'ke', 'untuk', 'indonesia'}
 
 # Nama yang biasa diketik orang, titiknya dicocokkan dengan OpenStreetMap dan Overture
 FAMOUS = {
@@ -110,9 +118,7 @@ for name, lat, lng, _ in rows:
 query = f"SELECT nama, jenis, yakin, merek, lng, lat FROM {places} WHERE status IS NULL OR status NOT LIKE '%closed' ORDER BY yakin DESC, nama, lng, lat"
 for name, kind, sure, brand, lng, lat in con.execute(query).fetchall():
     tier = 3 if kind in LANDMARK else 2 if kind in PUBLIC else 1
-    # Yang jenisnya tidak tercatat sering justru tempat besar, misalnya Grand Indonesia
-    need = 0.9 if kind == 'airport' else 0.77 if tier == 3 else 0.88 if brand else 0.92 if tier == 2 else 0.98 if kind in LODGING else 0.94 if not kind else 0.965
-    if kind in SKIP or sure < need:
+    if kind in SKIP or sure < (0.77 if kind in RARE else 0.6 if not kind else 0.3):
         continue
     name = re.sub(r'\s+', ' ', re.split(r'\s[|•]\s|\s-\s(?=.*,)', name)[0]).strip(' .,-_*"\'')
     if not 3 <= len(name) <= 60 or len(re.findall(r'[A-Za-z]', name)) < 3:
@@ -122,11 +128,12 @@ for name, kind, sure, brand, lng, lat in con.execute(query).fetchall():
     name = tidy(name)
     key = ' '.join(words(name))
     # Cabang yang sama kadang tercatat dua kali dengan jarak beberapa puluh meter
-    if any(abs(a - lat) < 0.006 and abs(b - lng) < 0.006 for a, b in seen[key]):
+    near = 0.0015 if brand else 0.006
+    if any(abs(a - lat) < near and abs(b - lng) < near for a, b in seen[key]):
         continue
     seen[key].append((lat, lng))
-    rows.append([name, lat, lng, round(min(9, tier * 2 + (sure - 0.6) * 7.5))])
-print('tempat terpilih', len(rows))
+    rows.append([name, lat, lng, round(max(0, min(9, tier * 2 + (sure - 0.6) * 7.5)))])
+print('tempat terpilih', len(rows), flush=True)
 
 # ---------- wilayah ----------
 KINDS = ('county', 'localadmin', 'locality')
@@ -137,19 +144,24 @@ strip = lambda n: re.sub(r'^(?:kota administrasi|kota|kabupaten|kab\.?|kecamatan
 
 def inside(list_of_points):
     found = defaultdict(dict)
-    for at, which in zip(*STRtree(shapes).query(points(list_of_points), predicate='within')):
-        found[at].setdefault(div[which][1], strip(div[which][0]))
+    tree = STRtree(shapes)
+    for start in range(0, len(list_of_points), 200_000):
+        for at, which in zip(*tree.query(points(list_of_points[start:start + 200_000]), predicate='within')):
+            found[start + int(at)].setdefault(div[which][1], strip(div[which][0]))
     return found
 
 
 # Kecamatan dan kota sendiri juga bisa dicari
 centers = [(get_x(p), get_y(p)) for p in point_on_surface(shapes)]
+first_area = len(rows)
 for (name, kind, _), (lng, lat) in zip(div, centers):
     if kind != 'locality':
         rows.append([strip(name), lat, lng, 9 if kind == 'county' else 7])
 
 where = inside([(r[2], r[1]) for r in rows])
 label = lambda a: ', '.join(dict.fromkeys(x for x in (a.get('localadmin') or a.get('locality'), a.get('county')) if x))
+regions = [[label(where[i]) if w == 7 else n, round(lat * 1e4), round(lng * 1e4)]
+           for i, (n, lat, lng, w) in enumerate(rows[first_area:], first_area) if where[i].get('county')]
 rows = [[n, label(where[i]), round(lat * 1e4), round(lng * 1e4), w] for i, (n, lat, lng, w) in enumerate(rows) if where[i].get('county')]
 
 # Nama yang menyebut kota lain dari letaknya berarti titiknya salah, misalnya "Stasiun Gambir, Jakarta Pusat" di Jakarta Timur
@@ -157,43 +169,79 @@ CITY = re.compile(r'jakarta (?:pusat|selatan|barat|timur|utara)', re.I)
 rows = [r for r in rows if not (m := CITY.search(r[0])) or m[0].lower() in r[1].lower()]
 
 # ---------- potongan ----------
-count = Counter(t for r in rows for t in set(words(r[0])))
-common = {t for t, n in count.items() if n > 900 and len(t) > 1} | {'di', 'dan', 'the', 'of', 'jl', 'jalan'}
+size = [len(json.dumps(r[0], ensure_ascii=False).encode()) + 24 for r in rows]
+tokens = [{t for t in words(r[0]) if len(t) > 1} for r in rows]
+count = Counter(t for own in tokens for t in own)
+# "Super Indo" juga dicari sebagai "superindo", bila tulisan sambungnya memang lazim
+for own, r in zip(tokens, rows):
+    parts = words(r[0])
+    own.update(a + b for a, b in zip(parts, parts[1:]) if count.get(a + b, 0) >= 30)
+count = Counter(t for own in tokens for t in own)
 index = defaultdict(list)
-for i, r in enumerate(rows):
-    own = {t for t in words(r[0]) if len(t) > 1}
-    for t in (own - common) or own:
+for i, own in enumerate(tokens):
+    for t in sorted(own - STOP or own, key=lambda t: (count[t], t))[:KEYS]:
         index[t].append(i)
-
-size = lambda i: len(json.dumps(rows[i], ensure_ascii=False)) + 1
-shards, start, chosen, total = [], None, set(), 0
-for t in sorted(index):
-    fresh = set(index[t]) - chosen
-    grow = sum(map(size, fresh))
-    if chosen and total + grow > SHARD_BYTES:
-        shards.append((start, chosen))
-        start, chosen, total, fresh = None, set(), 0, set(index[t])
-        grow = sum(map(size, fresh))
-    start = start or t
-    chosen |= fresh
-    total += grow
-shards.append((start, chosen))
+del tokens
 
 os.makedirs(OUT, exist_ok=True)
 for old in os.listdir(OUT):
     os.remove(os.path.join(OUT, old))
+files = 0
 
 
-def save(name, data):
-    with open(os.path.join(OUT, name), 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+def pack(name, data):
+    raw = json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()
+    with open(os.path.join(OUT, name), 'wb') as f:
+        # Tanpa jam pembuatan supaya berkas yang isinya sama tidak berubah
+        f.write(gzip.compress(raw, 9, mtime=0))
 
 
-for n, (_, chosen) in enumerate(shards):
+def save(chosen):
+    global files
     # Yang berdekatan ditulis berurutan supaya hasil kompresinya kecil
     list_ = sorted((rows[i] for i in chosen), key=lambda r: (r[1], r[0], r[2], r[3]))
     names = sorted({r[1] for r in list_})
     at = {a: k for k, a in enumerate(names)}
-    save(f'{n}.json', {'a': names, 't': [[r[0], at[r[1]], *r[2:]] for r in list_]})
-save('indeks.json', {'s': [s for s, _ in shards], 'u': sorted(common)})
-print('potongan', len(shards), 'kata umum', len(common), sorted(common, key=lambda t: -count[t])[:60])
+    pack(f'{files}.gz', {'a': names, 't': [[r[0], at[r[1]], *r[2:]] for r in list_]})
+    files += 1
+    return files - 1
+
+
+def cells(ids):
+    """Dibelah dua di sisi yang lebih panjang sampai muat satu berkas."""
+    if sum(size[i] for i in ids) <= SHARD_BYTES:
+        return [ids]
+    side = max((2, 3), key=lambda k: max(rows[i][k] for i in ids) - min(rows[i][k] for i in ids))
+    ids = sorted(ids, key=lambda i: (rows[i][side], i))
+    return cells(ids[:len(ids) // 2]) + cells(ids[len(ids) // 2:])
+
+
+busy = {t for t, ids in index.items() if sum(size[i] for i in ids) > SHARD_BYTES}
+starts, start, chosen, total = [], None, set(), 0
+for t in sorted(index.keys() - busy):
+    fresh = set(index[t]) - chosen
+    grow = sum(size[i] for i in fresh)
+    if chosen and total + grow > SHARD_BYTES:
+        starts.append(start)
+        save(chosen)
+        start, chosen, total, fresh = None, set(), 0, set(index[t])
+        grow = sum(size[i] for i in fresh)
+    start = start or t
+    chosen |= fresh
+    total += grow
+starts.append(start)
+save(chosen)
+small = files
+
+big = {}
+for t in sorted(busy):
+    ids = index[t]
+    big[t] = [save(sorted(ids, key=lambda i: (-rows[i][4], i))[:BEST])]
+    for part in cells(ids):
+        lat, lng = [[rows[i][k] / 100 for i in part] for k in (2, 3)]
+        big[t].append([int(min(lat) // 1), int(min(lng) // 1), int(max(lat) // 1) + 1, int(max(lng) // 1) + 1, save(part)])
+
+pack('wilayah.gz', regions)
+with open(os.path.join(OUT, 'indeks.json'), 'w', encoding='utf-8') as f:
+    json.dump({'s': starts, 'b': big, 'u': sorted(STOP)}, f, ensure_ascii=False, separators=(',', ':'))
+print('kunci per tempat', round(sum(map(len, index.values())) / len(rows), 2), 'potongan biasa', small, 'kata ramai', len(big), 'berkas', files)
