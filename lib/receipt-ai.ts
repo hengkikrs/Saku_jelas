@@ -91,10 +91,10 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
   if (!near(sumOf(items), goods) && near(sumOf(multiplied), goods)) items = multiplied;
   const sums = { subtotal, tax, service, discount, goods: sumOf(items) };
   // Yang disalin AI kadang uang tunainya. Hanya diganti bila hitungan barangnya memang
-  // menunjuk ke tunai dikurangi kembalian: angka tunai dan kembaliannya juga bisa salah salin.
-  const paid = cash - change;
+  // menunjuk ke angka itu dikurangi kembalian: kembaliannya juga bisa salah salin.
+  const paid = total - change;
   const adds = (value: number) => checkTotal({ ...sums, total: value, cash: 0, change: 0 }) === 'tinggi';
-  if (total && total === cash && change > 0 && paid > 0 && !adds(total) && adds(paid)) total = paid;
+  if (change > 0 && paid > 0 && !adds(total) && adds(paid)) total = paid;
   const address = name(raw.address, BLUEPRINT_LIMITS.locationMax);
   // Tanggal yang belum terjadi atau terlalu lama pasti salah baca
   const read = cleanDate(raw.date);

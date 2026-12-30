@@ -66,6 +66,7 @@ test('bukan struk atau jawaban rusak', () => {
 test('uang tunai yang tersalin sebagai total', () => {
   const read = (patch: object) => readAiReceipt({ ...base, ...patch }, now)!;
   assert.deepEqual([read({ total: 20000 }).total, read({ total: 20000 }).confidence], [12500, 'tinggi']);
+  assert.equal(read({ total: 20000, cash: 0 }).total, 12500);
   assert.equal(read({ total: 12500, cash: 12500, change: 0 }).total, 12500);
   assert.equal(read({ total: 20000, cash: 20000, change: 0 }).total, 20000);
   // Totalnya sudah cocok dengan barangnya, jadi yang salah salin uang tunainya
