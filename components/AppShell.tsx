@@ -19,12 +19,13 @@ import { CapyDialog } from './CapyDialog';
 import { Ikon, type IkonName } from './Ikon';
 import { AccountSheet } from './AccountSheet';
 import { RemovalSheet, askRemoval } from './Sheet';
+import { PeriodPicker } from './PeriodPicker';
 import { ShortageSheet, type ShortageAnswer } from './ShortageSheet';
 import { SuccessDialog, type SavedRecord } from './SuccessDialog';
 import { TransactionModal, type TransferDraft } from './TransactionModal';
 import { DaySheet, TransactionDetail } from './TransactionSheets';
 import { Doodles, LogoMark, Mascot, type MascotPose } from './Mascot';
-import { IconButton, Segmented, btnPrimary, linkButton } from './ui';
+import { IconButton, btnPrimary, linkButton } from './ui';
 import { useCapyChoice } from '@/lib/capy';
 import {
   accountBalances,
@@ -47,7 +48,6 @@ interface NavItem {
   icon: IkonName;
 }
 
-/** Enam halaman ini juga menjadi bilah bawah di ponsel */
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Ringkasan', shortLabel: 'Ringkasan', icon: 'beranda' },
   { id: 'transactions', label: 'Transaksi', shortLabel: 'Transaksi', icon: 'catat' },
@@ -56,6 +56,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'budgets', label: 'Anggaran', shortLabel: 'Anggaran', icon: 'target' },
   { id: 'reports', label: 'Laporan', shortLabel: 'Laporan', icon: 'grafik' },
 ];
+/** Bilah bawah ponsel hanya memuat yang paling sering dibuka; Peta ada di menu kiri atas */
+const BOTTOM_ITEMS = NAV_ITEMS.filter((item) => item.id !== 'heatmap');
 const ACCOUNTS_ITEM: NavItem = { id: 'accounts', label: 'Akun & Transfer', shortLabel: 'Akun', icon: 'kartu' };
 const PROFILE_ITEM: NavItem = { id: 'profile', label: 'Profil', shortLabel: 'Profil', icon: 'kepala' };
 
@@ -675,8 +677,9 @@ export function AppShell() {
             )}
           </div>
 
-          <div className="no-print flex flex-col gap-2 max-sm:w-full sm:items-end">
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3">
+          {/* Tingginya tetap, supaya isi halaman tidak bergeser di bagian yang tidak memakai filter waktu */}
+          <div className="no-print flex min-h-11 flex-wrap items-center gap-x-4 gap-y-2 max-sm:w-full">
+            <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3 max-sm:flex-1 max-sm:basis-28">
               <span role="status">{demo && !pending ? 'Berisi data contoh' : savedWhere}</span>
               {demo && (
                 <button
@@ -695,19 +698,7 @@ export function AppShell() {
               activeTab === 'transactions' ||
               activeTab === 'heatmap' ||
               (activeTab === 'reports' && (reportSection === 'summary' || reportSection === 'flow'))) && (
-              <Segmented
-                label="Filter rentang waktu"
-                value={period}
-                onChange={setPeriod}
-                className="max-sm:grid max-sm:w-full max-sm:grid-cols-5 max-sm:gap-1 max-sm:*:px-0 max-[400px]:*:text-[13px]"
-                options={[
-                  { id: '1d', label: '1 hari' },
-                  { id: '7d', label: '7 hari' },
-                  { id: '1m', label: '30 hari' },
-                  { id: '3m', label: '3 bulan' },
-                  { id: 'all', label: 'Semua' },
-                ]}
-              />
+              <PeriodPicker value={period} onChange={setPeriod} />
             )}
           </div>
         </div>
@@ -846,9 +837,9 @@ export function AppShell() {
       {/* Compact Mobile Bottom Nav (height 56px, well under 15% of 844px mobile viewport) */}
       <nav
         aria-label="Navigasi cepat bawah"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface border-t-2 border-edge grid grid-cols-6 pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface border-t-2 border-edge grid grid-cols-5 pb-[env(safe-area-inset-bottom)]"
       >
-        {NAV_ITEMS.map((item) => {
+        {BOTTOM_ITEMS.map((item) => {
           const active = activeTab === item.id;
           return (
             <button

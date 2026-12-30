@@ -7,6 +7,7 @@ import {
   type Category,
   type District,
   type PaymentMethod,
+  type DateRange,
   type PeriodFilter,
   type TransactionItem,
   type TransactionType,
@@ -85,8 +86,16 @@ export function untilToday<T extends { date: string }>(list: T[], today = getTod
   return list.filter((t) => t.date <= today);
 }
 
-/** Nama rentang untuk judul, supaya jelas angka mana yang mengikuti filter periode. */
-export const PERIOD_TEXT: Record<PeriodFilter, string> = {
+/** "1–15 Des 2026", "28 Nov – 5 Des 2026": bulan dan tahun yang sama tidak ditulis dua kali. */
+export function formatDateRange({ from, to }: DateRange): string {
+  const end = formatDateId(to);
+  if (from === to) return end;
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${Number(from.slice(8))}–${end}`;
+  const start = formatDateId(from);
+  return `${from.slice(0, 4) === to.slice(0, 4) ? start.slice(0, -5) : start} – ${end}`;
+}
+
+const PRESET_TEXT = {
   '1d': 'hari ini',
   '7d': '7 hari terakhir',
   '1m': '30 hari terakhir',
@@ -94,25 +103,42 @@ export const PERIOD_TEXT: Record<PeriodFilter, string> = {
   all: 'sejak catatan pertama',
 };
 
-/** Selalu berakhir hari ini. "7 hari" adalah hari ini dan enam hari sebelumnya. */
+/** Nama rentang untuk judul, supaya jelas angka mana yang mengikuti filter periode. */
+export const periodText = (period: PeriodFilter): string =>
+  typeof period === 'string' ? PRESET_TEXT[period] : formatDateRange(period);
+
+/** Pilihan cepat selalu berakhir hari ini. "7 hari" adalah hari ini dan enam hari sebelumnya. */
+export function periodRange(period: Exclude<PeriodFilter, 'all'>, today = getTodayDateStr()): DateRange {
+  if (typeof period !== 'string') return period;
+  const [y, m, d] = today.split('-').map(Number);
+  // Tiga bulan kalender penuh, supaya selalu memuat tiga kali gajian
+  const first =
+    period === '3m'
+      ? new Date(y, m - 4, Math.min(d, new Date(y, m - 3, 0).getDate()) + 1)
+      : new Date(y, m - 1, d - { '1d': 0, '7d': 6, '1m': 30 }[period]);
+  return { from: getTodayDateStr(first), to: today };
+}
+
+/** Catatan yang dijumlahkan, jadi hanya yang tanggalnya sudah tiba. */
 export function filterByPeriod<T extends { date: string }>(
   transactions: T[],
   period: PeriodFilter,
   today = getTodayDateStr()
 ): T[] {
-  if (period === 'all') return untilToday(transactions, today);
-  const [y, m, d] = today.split('-').map(Number);
-  let first = new Date(y, m - 1, d - ({ '1d': 0, '7d': 6, '1m': 30, '3m': 0 }[period]));
-  // Tiga bulan kalender penuh, supaya selalu memuat tiga kali gajian
-  if (period === '3m') first = new Date(y, m - 4, Math.min(d, new Date(y, m - 3, 0).getDate()) + 1);
-  const start = getTodayDateStr(first);
-  return transactions.filter((t) => t.date >= start && t.date <= today);
+  const past = untilToday(transactions, today);
+  if (period === 'all') return past;
+  const { from, to } = periodRange(period, today);
+  return past.filter((t) => t.date >= from && t.date <= to);
 }
 
-/** Isi daftar transaksi: rentang panjang juga memuat catatan bertanggal nanti, supaya tetap bisa dicari. */
+/**
+ * Isi daftar transaksi: rentang panjang juga memuat catatan bertanggal nanti, supaya tetap bisa dicari.
+ * Tanggal pilihan sendiri memuat persis yang diminta.
+ */
 export function listForPeriod<T extends { date: string }>(list: T[], period: PeriodFilter, today = getTodayDateStr()): T[] {
   const short = period === '1d' || period === '7d';
-  return [...(short ? [] : list.filter((t) => t.date > today)), ...filterByPeriod(list, period, today)];
+  const later = (date: string) => date > today && !short && (typeof period === 'string' || (date >= period.from && date <= period.to));
+  return [...list.filter((t) => later(t.date)), ...filterByPeriod(list, period, today)];
 }
 
 /** Persen bulat yang jumlahnya selalu 100: sisa pembulatan diberikan ke pecahan terbesar. */

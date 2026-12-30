@@ -223,7 +223,13 @@ export type AppTab =
   | 'accounts'
   | 'profile';
 
-export type PeriodFilter = '1d' | '7d' | '1m' | '3m' | 'all';
+/** Kedua tanggalnya ikut dihitung */
+export interface DateRange {
+  from: string;
+  to: string;
+}
+
+export type PeriodFilter = '1d' | '7d' | '1m' | '3m' | 'all' | DateRange;
 
 export const BLUEPRINT_LIMITS = {
   titleMax: 120,

@@ -9,12 +9,12 @@ import {
   computePaymentMethodBreakdown,
   computeSummary,
   formatRupiah,
-  PERIOD_TEXT,
+  periodText,
   untilToday,
 } from '@/lib/finance-utils';
 import { savedAmount } from '@/lib/accounts';
 import type { PeriodFilter, TransactionItem, TransferItem, WealthData } from '@/lib/types';
-import { downloadText } from '@/lib/utils';
+import { cn, downloadText } from '@/lib/utils';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
 import { FlowCalendar } from './FlowCalendar';
@@ -23,7 +23,7 @@ import { MoneySankey } from './MoneySankey';
 import { MoneyType } from './MoneyType';
 import { NetWorth } from './NetWorth';
 import { useStore } from './StoreProvider';
-import { Card, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSecondary } from './ui';
+import { Card, Pill, ProgressBar, SectionHeading, btnPrimary, btnSecondary } from './ui';
 
 interface ReportsViewProps {
   transactions: TransactionItem[];
@@ -40,6 +40,15 @@ interface ReportsViewProps {
 }
 
 export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth' | 'type';
+
+/** Di ponsel hanya kata pertamanya yang tampil, supaya kelimanya muat sebaris */
+const SECTIONS: { id: ReportSection; label: string; rest?: string }[] = [
+  { id: 'summary', label: 'Ringkasan' },
+  { id: 'calendar', label: 'Kalender' },
+  { id: 'flow', label: 'Aliran', rest: ' uang' },
+  { id: 'worth', label: 'Kekayaan', rest: ' bersih' },
+  { id: 'type', label: 'Tipe', rest: ' keuangan' },
+];
 
 export function ReportsView({
   transactions,
@@ -96,20 +105,24 @@ export function ReportsView({
 
   return (
     <div className="space-y-6">
-      <Segmented
-        label="Bagian laporan"
-        grid
-        value={section}
-        onChange={onSectionChange}
-        className="no-print"
-        options={[
-          { id: 'summary', label: 'Ringkasan', icon: 'grafik' },
-          { id: 'calendar', label: 'Kalender', icon: 'kalender' },
-          { id: 'flow', label: 'Aliran uang', icon: 'ombak' },
-          { id: 'worth', label: 'Kekayaan bersih', icon: 'permata' },
-          { id: 'type', label: 'Tipe keuangan', icon: 'dompet' },
-        ]}
-      />
+      <div role="group" aria-label="Bagian laporan" className="no-print flex border-b-2 border-line sm:gap-6">
+        {SECTIONS.map(({ id, label, rest = '' }) => (
+          <button
+            key={id}
+            type="button"
+            aria-label={label + rest}
+            aria-pressed={section === id}
+            onClick={() => onSectionChange(id)}
+            className={cn(
+              '-mb-0.5 border-b-[3px] py-2 font-display text-[13px] whitespace-nowrap transition-colors max-sm:flex-auto min-[360px]:text-sm sm:text-base',
+              section === id ? 'border-brand-ink font-medium text-ink' : 'border-transparent text-ink-3 hover:text-ink'
+            )}
+          >
+            {label}
+            <span className="max-sm:hidden">{rest}</span>
+          </button>
+        ))}
+      </div>
       {section === 'calendar' && <FlowCalendar transactions={allTransactions} onOpenDay={onOpenDay} />}
       {section === 'flow' && <MoneySankey transactions={transactions} />}
       {section === 'worth' && (
@@ -127,7 +140,7 @@ export function ReportsView({
       <Card>
         <SectionHeading
           title={<>Ringkasan periode ini<TitleIkon name="hitung" /></>}
-          description={`${summary.transactionCount} transaksi, ${PERIOD_TEXT[period]}`}
+          description={`${summary.transactionCount} transaksi, ${periodText(period)}`}
           action={
             <div className="no-print flex flex-wrap gap-2">
               <button type="button" onClick={handleExportCsv} className={btnSecondary}>

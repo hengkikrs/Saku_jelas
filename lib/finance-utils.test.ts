@@ -8,6 +8,9 @@ import {
   computeCategoryRegionMatrix,
   computeMerchantStats,
   filterByPeriod,
+  listForPeriod,
+  periodRange,
+  periodText,
   computeTimeHeatmap,
   computeBudgetStatuses,
   normalizeDistrict,
@@ -140,6 +143,32 @@ test('filter 1 hari hanya hari ini, 7 hari termasuk hari ini, semua periode bera
   assert.equal(dates('1m').at(-1), '2026-11-07');
   assert.equal(dates('3m').at(-1), '2026-09-08');
   assert.equal(dates('all').length, 7, 'besok belum dihitung, sama seperti saldo akun');
+});
+
+test('tanggal pilihan sendiri memuat kedua ujungnya, dan yang belum tiba hanya masuk daftar', () => {
+  const list = ['2026-12-20', '2026-12-08', '2026-12-07', '2026-12-01', '2026-11-30', '2026-11-28', '2026-11-27'].map((date) => ({ date }));
+  const today = '2026-12-07';
+  const dates = (rows: { date: string }[]) => rows.map((t) => t.date);
+  const range = { from: '2026-11-28', to: '2026-12-08' };
+  assert.deepEqual(dates(filterByPeriod(list, range, today)), ['2026-12-07', '2026-12-01', '2026-11-30', '2026-11-28']);
+  assert.deepEqual(dates(listForPeriod(list, range, today)), ['2026-12-08', '2026-12-07', '2026-12-01', '2026-11-30', '2026-11-28']);
+  const past = { from: '2026-11-01', to: '2026-11-30' };
+  assert.deepEqual(dates(filterByPeriod(list, past, today)), ['2026-11-30', '2026-11-28', '2026-11-27']);
+  assert.deepEqual(listForPeriod(list, past, today), filterByPeriod(list, past, today), 'catatan nanti di luar rentang tidak ikut');
+  assert.deepEqual(filterByPeriod(list, { from: '2026-12-02', to: '2026-12-06' }, today), []);
+  // Rentang yang sama dengan pilihan cepat memberi isi yang sama
+  for (const period of ['1d', '7d', '1m', '3m'] as const) {
+    assert.deepEqual(filterByPeriod(list, periodRange(period, today), today), filterByPeriod(list, period, today));
+  }
+});
+
+test('nama rentang tanggal ringkas dan tidak mengulang bulan atau tahun yang sama', () => {
+  const text = (from: string, to: string) => periodText({ from, to });
+  assert.equal(text('2026-12-15', '2026-12-15'), '15 Des 2026');
+  assert.equal(text('2026-12-01', '2026-12-15'), '1–15 Des 2026');
+  assert.equal(text('2026-11-28', '2026-12-05'), '28 Nov – 5 Des 2026');
+  assert.equal(text('2025-12-28', '2026-01-05'), '28 Des 2025 – 5 Jan 2026');
+  assert.equal(periodText('7d'), '7 hari terakhir');
 });
 
 test('computeTimeHeatmap buckets expenses into correct day/hour blocks', () => {

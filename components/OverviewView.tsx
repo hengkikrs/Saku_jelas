@@ -12,7 +12,7 @@ import {
   formatRupiah,
   getCurrentMonthKey,
   getTodayDateStr,
-  PERIOD_TEXT,
+  periodText,
   untilToday,
 } from '@/lib/finance-utils';
 import { accountBalances, overdraftOf, savedAmount } from '@/lib/accounts';
@@ -197,7 +197,7 @@ export function OverviewView({
     );
   }
 
-  const range = PERIOD_TEXT[period];
+  const range = periodText(period);
   const savedShare = Math.round((saved / summary.totalIncome) * 100);
   const savingsNote =
     saved === 0
