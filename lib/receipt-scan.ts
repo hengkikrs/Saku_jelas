@@ -1,7 +1,7 @@
 /**
- * Pindai struk langsung di perangkat dengan Tesseract. Foto tidak dikirim ke
- * mana pun, dan tidak ada kunci API atau kuota. Mesin bacanya diunduh dari
- * situs ini sendiri saat pertama dipakai, lalu tersimpan di browser.
+ * Pindai struk langsung di perangkat dengan Tesseract: cadangan saat AI tidak bisa
+ * dipakai, atau pilihan pengguna yang fotonya tidak ingin dikirim ke mana pun. Mesin
+ * bacanya diunduh dari situs ini sendiri saat pertama dipakai, lalu tersimpan di browser.
  */
 import type { Page, Worker } from 'tesseract.js';
 import { prepareReceipt, type PrepareOptions } from './receipt-image';

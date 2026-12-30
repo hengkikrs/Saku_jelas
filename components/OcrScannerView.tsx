@@ -23,13 +23,21 @@ import {
 } from '@/lib/types';
 import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
 import { shrinkPhoto } from '@/lib/photos';
-import { ScanError, scanReceipt, stopScanner, warmScanner, type ScanProgress } from '@/lib/receipt-scan';
+import {
+  readReceipt,
+  rememberReader,
+  savedReader,
+  type ReadProgress,
+  type Reader,
+  type ReceiptRead,
+} from '@/lib/receipt-read';
+import { ScanError, stopScanner, warmScanner } from '@/lib/receipt-scan';
 import { ACCOUNT_KINDS, MAIN_ACCOUNT } from '@/lib/accounts';
 import { AccountSelect } from './AccountSelect';
 import { Ikon } from './Ikon';
 import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
 import { useStore, type PhotoChange } from './StoreProvider';
-import { Card, SectionHeading, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
+import { Card, Pill, SectionHeading, Segmented, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
 
 interface OcrScannerViewProps {
   onSaveTransaction: (
@@ -74,7 +82,9 @@ export function OcrScannerView({
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-  const [progress, setProgress] = useState<ScanProgress | null>(null);
+  const [reader, setReader] = useState<Reader>(savedReader);
+  const [read, setRead] = useState<Omit<ReceiptRead, 'result'> | null>(null);
+  const [progress, setProgress] = useState<ReadProgress | null>(null);
   const scanning = progress !== null;
   const [scanError, setScanError] = useState<string | null>(null);
   const [ocrResult, setOcrResult] = useState<OcrReceiptResult | null>(null);
@@ -97,7 +107,14 @@ export function OcrScannerView({
   const [time, setTime] = useState('12:00');
   const [notes, setNotes] = useState('');
 
-  useEffect(() => stopScanner, []);
+  const request = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      stopScanner();
+    },
+    []
+  );
 
   // Di HP hasilnya berada di bawah foto, jadi bawa pengguna ke sana
   useEffect(() => {
@@ -131,14 +148,19 @@ export function OcrScannerView({
   };
 
   const scan = async (photo: Blob) => {
-    setProgress({ message: 'Menyiapkan pembaca struk...', ratio: 0 });
+    const controller = new AbortController();
+    request.current = controller;
+    setProgress({ message: 'Menyiapkan foto...', ratio: null });
     setScanError(null);
     setSaveNotice(null);
     setOcrResult(null);
     try {
       setReceipt(await shrinkPhoto(photo).catch(() => null));
-      applyOcrData(await scanReceipt(photo, setProgress));
+      const { result, ...by } = await readReceipt(photo, reader, setProgress, controller.signal);
+      setRead(by);
+      applyOcrData(result);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setScanError(
         err instanceof ScanError ? err.message : 'Foto ini gagal dibaca. Coba lagi, atau catat manual lewat tombol Catat.'
       );
@@ -264,6 +286,20 @@ export function OcrScannerView({
             }}
           />
 
+          <Segmented
+            label="Pembaca struk"
+            value={reader}
+            onChange={(next) => {
+              setReader(next);
+              rememberReader(next);
+            }}
+            className="w-full *:flex-1"
+            options={[
+              { id: 'ai', label: 'Dibaca AI' },
+              { id: 'device', label: 'Di perangkat ini' },
+            ]}
+          />
+
           {!previewUrl ? (
             <div
               onDragOver={(e) => {
@@ -289,14 +325,16 @@ export function OcrScannerView({
                   Tarik foto struk ke sini
                 </p>
                 <p className="text-xs text-ink-3">
-                  Foto dibaca di perangkat ini dan tidak dikirim ke mana pun.
+                  {reader === 'ai'
+                    ? 'Foto dikirim ke AI (Gemma dari Google, lewat OpenRouter) untuk dibaca. Bila AI tidak bisa, struk dibaca di perangkat ini.'
+                    : 'Foto dibaca di perangkat ini dan tidak dikirim ke mana pun.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
-                    warmScanner();
+                    if (reader === 'device') warmScanner();
                     fileInputRef.current?.click();
                   }}
                   className={btnPrimary}
@@ -307,7 +345,7 @@ export function OcrScannerView({
                 <button
                   type="button"
                   onClick={() => {
-                    warmScanner();
+                    if (reader === 'device') warmScanner();
                     cameraInputRef.current?.click();
                   }}
                   className={btnSecondary}
@@ -332,20 +370,23 @@ export function OcrScannerView({
                     role="status"
                     className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/65 p-4 text-center text-white"
                   >
-                    <p className="text-sm font-bold">{progress.message}</p>
-                    <div
-                      role="progressbar"
-                      aria-label="Kemajuan membaca struk"
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={Math.round(progress.ratio * 100)}
-                      className="h-3 w-48 max-w-full overflow-hidden rounded-full border-2 border-white/80"
-                    >
+                    {progress.ratio === null && <Loader2 className="h-8 w-8 animate-spin" aria-hidden="true" />}
+                    <p className="text-sm font-bold text-balance">{progress.message}</p>
+                    {progress.ratio !== null && (
                       <div
-                        className="h-full bg-white transition-[width] duration-300"
-                        style={{ width: `${Math.max(4, progress.ratio * 100)}%` }}
-                      />
-                    </div>
+                        role="progressbar"
+                        aria-label="Kemajuan membaca struk"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.round(progress.ratio * 100)}
+                        className="h-3 w-48 max-w-full overflow-hidden rounded-full border-2 border-white/80"
+                      >
+                        <div
+                          className="h-full bg-white transition-[width] duration-300"
+                          style={{ width: `${Math.max(4, progress.ratio * 100)}%` }}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -408,8 +449,9 @@ export function OcrScannerView({
             description="Periksa angka dan lokasinya sebelum disimpan."
             action={
               ocrResult && (
-                <span className="rounded-full bg-warn-soft px-3 py-1 text-sm font-bold text-warn">
-                  Keyakinan: {ocrResult.confidence}
+                <span className="flex flex-wrap gap-2 text-sm">
+                  {read?.reader === 'ai' && <Pill tone="plain">Dibaca AI</Pill>}
+                  <Pill tone="warn">Keyakinan: {ocrResult.confidence}</Pill>
                 </span>
               )
             }
@@ -434,6 +476,8 @@ export function OcrScannerView({
               <span>{saveNotice}</span>
             </div>
           )}
+
+          {ocrResult && read?.note && !saveNotice && <p className="text-sm text-ink-3">{read.note}</p>}
 
           {hint && !saveNotice && (
             <div

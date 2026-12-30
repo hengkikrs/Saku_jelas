@@ -4,7 +4,6 @@
  */
 const DB_NAME = 'cuanchill';
 const STORE = 'foto';
-const MAX_SIDE = 1280;
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -87,24 +86,33 @@ export function urlToPhoto(url: string): Blob {
   return new Blob([bytes], { type: head.slice(5, head.indexOf(';')) });
 }
 
+export interface ShrinkOptions {
+  maxSide: number;
+  maxPixels: number;
+  quality: number;
+}
+
+const FOR_ALBUM: ShrinkOptions = { maxSide: 1280, maxPixels: Infinity, quality: 0.82 };
+
 /** Mengecilkan foto kamera (sering 5 MB lebih) menjadi beberapa ratus KB. */
-export async function shrinkPhoto(file: Blob): Promise<Blob> {
+export async function shrinkPhoto(file: Blob, { maxSide, maxPixels, quality }: ShrinkOptions = FOR_ALBUM): Promise<Blob> {
   const source = URL.createObjectURL(file);
   try {
     const image = new Image();
     image.src = source;
     await image.decode();
-    const scale = Math.min(1, MAX_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+    const { naturalWidth: width, naturalHeight: height } = image;
+    const scale = Math.min(1, maxSide / Math.max(width, height), Math.sqrt(maxPixels / (width * height)));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Kanvas tidak tersedia.');
     // Latar putih supaya PNG tembus pandang tidak menjadi hitam di JPEG
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
     if (!blob) throw new Error('Foto tidak bisa diproses.');
     return blob;
   } finally {

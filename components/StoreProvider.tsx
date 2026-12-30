@@ -54,6 +54,7 @@ import { emptyData, hasDemo, mergeData, readBackup, withoutDemo, writeBackup, ty
 import { cleanAmount, cleanDate, cleanText, cleanTime, cleanTransaction, type TransactionInput } from '@/lib/clean';
 import { getCurrentMonthKey, getTodayDateStr } from '@/lib/finance-utils';
 import { decodeLocation, encodeLocation } from '@/lib/geo';
+import { forgetAdvice } from '@/lib/money-advice';
 import { listPhotoIds, photoToUrl, putPhoto, removePhoto, urlToPhoto } from '@/lib/photos';
 
 // Awalan lama "sakujelas" dipertahankan agar catatan lokal pengguna tidak hilang
@@ -751,6 +752,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const resetData = useCallback(
     async (to: 'empty' | 'demo') => {
+      forgetAdvice(uid);
       if (to === 'empty') return replaceAll(emptyData());
       if (!uid) {
         return replaceAll({

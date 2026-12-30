@@ -562,6 +562,8 @@ export function normalizeDistrict(raw: string): District {
 }
 
 export function sanitizeCsvCell(value: string | number): string {
+  // Angka asli tidak bisa berisi rumus, dan lintang selatan memang diawali tanda minus
+  if (typeof value === 'number') return `"${value}"`;
   const str = String(value ?? '');
   const escaped = str.replace(/"/g, '""');
   const trimmed = /^[=+\-@\t\r]/.test(escaped) ? `'${escaped}` : escaped;
@@ -585,6 +587,8 @@ export function buildTransactionsCsv(
     'Akun',
     'Wilayah',
     'Lokasi',
+    'Latitude',
+    'Longitude',
     'Nominal (IDR)',
     'Sumber',
     'Catatan',
@@ -602,6 +606,8 @@ export function buildTransactionsCsv(
       accountOf(t, accounts)?.name ?? '',
       regionOf(t),
       t.location,
+      t.lat ?? '',
+      t.lng ?? '',
       t.amount,
       t.receiptSource,
       t.notes,
@@ -613,7 +619,7 @@ export function buildTransactionsCsv(
       'Transfer',
       'Transfer antar akun',
       transferLabel(t, accounts),
-      '', '', '', '', '',
+      '', '', '', '', '', '', '',
       t.amount,
       '',
       t.notes,

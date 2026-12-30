@@ -180,3 +180,11 @@ test('buildTransactionsCsv escapes formula injection characters', () => {
   assert.ok(csv.includes('"\'=SUM(A1:A2)"'));
   assert.ok(csv.includes('"Toko ""Aman"""'));
 });
+
+test('buildTransactionsCsv writes coordinates as plain numbers', () => {
+  const [head, row] = buildTransactionsCsv([{ ...sampleTransactions[0], lat: -6.91457, lng: 107.609 }])
+    .split('\n')
+    .map((line) => line.split('","'));
+  assert.equal(row[head.indexOf('Latitude')], '-6.91457');
+  assert.equal(row[head.indexOf('Longitude')], '107.609');
+});

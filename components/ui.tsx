@@ -152,7 +152,7 @@ export function Segmented<T extends string>({
       aria-label={label}
       className={cn(
         'flex w-fit max-w-full flex-wrap gap-1.5 sm:gap-2',
-        grid && 'max-sm:grid max-sm:w-full max-sm:grid-cols-2',
+        grid && 'max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:[&>:last-child:nth-child(odd)]:col-span-2',
         className
       )}
     >

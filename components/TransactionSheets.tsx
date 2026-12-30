@@ -1,16 +1,17 @@
 'use client';
 
 import React from 'react';
-import { Pencil, Receipt, Trash2, X } from 'lucide-react';
+import { ExternalLink, Pencil, Receipt, Trash2, X } from 'lucide-react';
 import { formatDateId, formatRupiah } from '@/lib/finance-utils';
 import { regionOf } from '@/lib/geo';
+import { formatLatLng } from '@/lib/maps-link';
 import type { TransactionItem } from '@/lib/types';
 import { Ikon } from './Ikon';
 import { TransactionPhoto } from './Photo';
 import { Sheet } from './Sheet';
 import { useAccountName } from './StoreProvider';
 import { TransactionRow } from './TransactionRow';
-import { CategoryIcon, IconButton, Pill, SignedAmount, btnPrimary, btnQuiet } from './ui';
+import { CategoryIcon, IconButton, Pill, SignedAmount, btnPrimary, btnQuiet, linkButton } from './ui';
 
 const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
@@ -27,7 +28,8 @@ export function TransactionDetail({
 }) {
   const region = regionOf(tx);
   const account = useAccountName()(tx);
-  const details: [string, string][] = [
+  const point = tx.lat !== undefined && tx.lng !== undefined ? formatLatLng({ lat: tx.lat, lng: tx.lng }) : '';
+  const details: [string, React.ReactNode][] = [
     ['Keterangan', tx.title],
     ['Waktu', `${formatDateId(tx.date, 'long')}, ${tx.time}`],
     ['Kategori', tx.category],
@@ -35,6 +37,23 @@ export function TransactionDetail({
     ...(account ? ([['Akun', account]] as [string, string][]) : []),
     ['Wilayah', region],
     ...(tx.location && tx.location !== region ? ([['Lokasi', tx.location]] as [string, string][]) : []),
+    ...(point
+      ? ([
+          [
+            'Lat, long',
+            <a
+              key="titik"
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(point)}`}
+              target="_blank"
+              rel="noreferrer"
+              className={linkButton}
+            >
+              {point}
+              <ExternalLink className="h-3.5 w-3.5" aria-label="buka di Google Maps" />
+            </a>,
+          ],
+        ] as [string, React.ReactNode][])
+      : []),
     ['Sumber', tx.receiptSource === 'ocr' ? 'Dipindai dari struk' : 'Dicatat manual'],
     ...(tx.notes ? ([['Catatan', tx.notes]] as [string, string][]) : []),
   ];

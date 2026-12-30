@@ -461,6 +461,15 @@ function findPayment(text: string): PaymentMethod | null {
 
 /* ------------------------------ gabungan ------------------------------ */
 
+/** Keterangan singkat dari isi belanjaan, atau dari nama tokonya bila daftarnya kosong. */
+export function receiptTitle(items: OcrLineItem[], merchant: string, method: PaymentMethod): string {
+  const names = items.map((i) => i.name);
+  if (names.length > 2) return `${names[0]} dan ${names.length - 1} lainnya`;
+  if (names.length) return names.join(' & ');
+  if (merchant) return `${method === 'Transfer Bank' ? 'Transfer ke' : 'Belanja di'} ${merchant}`;
+  return 'Pembelian dari struk';
+}
+
 export type ReceiptReading = OcrReceiptResult & {
   /** Bukti total sudah saling cocok, jadi foto tidak perlu dibaca ulang */
   sure: boolean;
@@ -514,9 +523,7 @@ export function parseReceipt(passes: ReceiptLine[][], now = new Date()): Receipt
   }
 
   const paymentMethod = pick((r) => findPayment(r.rows.map((x) => x.line.text).join('\n'))) ?? 'Tunai';
-  const names = kept.map((i) => i.name);
-  const title =
-    names.length > 2 ? `${names[0]} dan ${names.length - 1} lainnya` : names.length ? names.join(' & ') : merchant ? `${paymentMethod === 'Transfer Bank' ? 'Transfer ke' : 'Belanja di'} ${merchant}` : 'Pembelian dari struk';
+  const title = receiptTitle(kept, merchant, paymentMethod);
   const missing: OcrReceiptResult['missing'] = [];
   if (!total) missing.push('total');
   if (!merchant) missing.push('merchant');

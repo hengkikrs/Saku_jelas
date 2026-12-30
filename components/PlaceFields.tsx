@@ -124,6 +124,7 @@ export function PlaceFields({
             point={value.point}
             onPointChange={(point) => patch({ point })}
             auto={autoGps}
+            query={[value.location.trim(), value.region.trim()].filter(Boolean).join(', ')}
             onPlace={(place) =>
               onChange((prev) => ({
                 ...prev,

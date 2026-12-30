@@ -17,6 +17,7 @@ import { CategoryDonut } from './CategoryDonut';
 import { FlowCalendar } from './FlowCalendar';
 import { Ikon, TitleIkon } from './Ikon';
 import { MoneySankey } from './MoneySankey';
+import { MoneyType } from './MoneyType';
 import { NetWorth } from './NetWorth';
 import { Card, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSecondary } from './ui';
 
@@ -32,7 +33,7 @@ interface ReportsViewProps {
   onManageAccounts: () => void;
 }
 
-export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth';
+export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth' | 'type';
 
 export function ReportsView({
   transactions,
@@ -86,6 +87,7 @@ export function ReportsView({
           { id: 'calendar', label: 'Kalender', icon: 'kalender' },
           { id: 'flow', label: 'Aliran uang', icon: 'ombak' },
           { id: 'worth', label: 'Kekayaan bersih', icon: 'permata' },
+          { id: 'type', label: 'Tipe keuangan', icon: 'dompet' },
         ]}
       />
       {section === 'calendar' && <FlowCalendar transactions={allTransactions} onOpenDay={onOpenDay} />}
@@ -98,6 +100,7 @@ export function ReportsView({
           onManageAccounts={onManageAccounts}
         />
       )}
+      {section === 'type' && <MoneyType />}
       {section === 'summary' && (
         <>
       <Card>
