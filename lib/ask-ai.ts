@@ -4,6 +4,8 @@
 export type AiProblem =
   /** Kuota harian model gratis habis */
   | 'quota'
+  /** Jatah harian untuk jaringan pengguna ini habis */
+  | 'daily'
   /** Terlalu banyak permintaan dalam semenit */
   | 'limit'
   /** Belum ada kunci API di server */
@@ -19,7 +21,7 @@ export class AiError extends Error {
   }
 }
 
-const PROBLEMS: readonly string[] = ['quota', 'limit', 'off', 'busy'];
+const PROBLEMS: readonly string[] = ['quota', 'daily', 'limit', 'off', 'busy'];
 
 export async function askAi(task: 'struk' | 'tipe', body: Blob | string, signal?: AbortSignal): Promise<unknown> {
   let res: Response;
@@ -44,6 +46,8 @@ export function problemText(problem: AiProblem): string {
   switch (problem) {
     case 'quota':
       return 'Kuota AI gratis hari ini sudah habis.';
+    case 'daily':
+      return 'Jatah AI untuk jaringan internet Anda sudah habis dan pulih pukul 07.00 WIB.';
     case 'limit':
       return 'AI baru saja dipakai beberapa kali. Coba lagi semenit lagi.';
     case 'off':

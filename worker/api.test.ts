@@ -2,7 +2,7 @@ import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectFacts } from '../lib/money-facts';
 import { createSeedBudgets, createSeedGoals, createSeedTransactions, createSeedWealth } from '../lib/seed-data';
-import { handleApi, type Env } from './api';
+import { handleApi, networkOf, type Env } from './api';
 
 const SITE = 'https://contoh.test';
 const realFetch = globalThis.fetch;
@@ -94,6 +94,45 @@ test('panggilan yang tidak semestinya tidak sampai ke AI', async () => {
   );
   assert.equal((await handleApi(new Request(`${SITE}/api/struk`), env())).status, 405);
   assert.equal(calls.length, 0);
+});
+
+test('jatah harian dihitung per jaringan dan per pekerjaan, hanya untuk permintaan yang sah', async () => {
+  const calls = outside(() => chat('{"total":1,"type":"saver"}'));
+  const used = new Map<string, number>();
+  const AI_QUOTA: Env['AI_QUOTA'] = {
+    getByName: (name) => ({
+      take: async (task, max) => {
+        const count = used.get(`${name}|${task}`) ?? 0;
+        if (count < max) used.set(`${name}|${task}`, count + 1);
+        return count < max;
+      },
+    }),
+  };
+  const ask = async (task: string, body: BodyInit, ip: string) =>
+    (await handleApi(post(task, body, { 'CF-Connecting-IP': ip }), env({ AI_QUOTA }))).status;
+
+  assert.equal(await ask('struk', 'bukan foto', '1.1.1.1'), 415);
+  assert.equal(await ask('tipe', '{}', '1.1.1.1'), 400);
+  assert.equal(used.size, 0);
+  for (let i = 0; i < 60; i++) assert.equal(await ask('struk', jpeg, '1.1.1.1'), 200);
+  const over = await handleApi(post('struk', jpeg, { 'CF-Connecting-IP': '1.1.1.1' }), env({ AI_QUOTA }));
+  assert.deepEqual(await errorOf(over), [429, 'daily']);
+  assert.equal(calls.length, 60);
+  assert.equal(await ask('tipe', facts(), '1.1.1.1'), 200);
+  assert.equal(await ask('struk', jpeg, '1.1.1.2'), 200);
+  assert.ok([...used.keys()].every((k) => k.startsWith(new Date().toISOString().slice(0, 10))));
+
+  const down: Env['AI_QUOTA'] = { getByName: () => ({ take: () => Promise.reject(new Error('mati')) }) };
+  assert.equal((await handleApi(post('struk', jpeg), env({ AI_QUOTA: down }))).status, 200);
+});
+
+test('alamat IPv6 dari satu pelanggan dianggap satu jaringan', () => {
+  assert.equal(networkOf('203.0.113.7'), '203.0.113.7');
+  assert.equal(networkOf('2001:0db8:0001:0002:aaaa::1'), '2001:db8:1:2');
+  assert.equal(networkOf('2001:db8:1:2:ffff:1:2:3'), '2001:db8:1:2');
+  assert.equal(networkOf('2001:db8::1'), '2001:db8:0:0');
+  assert.equal(networkOf('::1'), '0:0:0:0');
+  assert.notEqual(networkOf('2001:db8:1:3::1'), networkOf('2001:db8:1:2::1'));
 });
 
 test('struk dibaca Cloudflare dulu, OpenRouter hanya bila perlu', async () => {

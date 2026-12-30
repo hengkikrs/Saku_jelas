@@ -47,7 +47,7 @@ export function ProfileView({
   resetOpen: boolean;
   onResetOpen: (open: boolean) => void;
 }) {
-  const { user, logOut } = useFirebaseAuth();
+  const { user } = useFirebaseAuth();
   const {
     mode,
     demo,
@@ -59,6 +59,8 @@ export function ProfileView({
     wealth,
     categories,
     wealthSynced,
+    pending,
+    leaveAccount,
     exportBackup,
     readBackupFile,
     importBackup,
@@ -378,10 +380,16 @@ export function ProfileView({
         <ConfirmSheet
           title="Keluar dari akun?"
           confirmLabel="Keluar"
-          onConfirm={() => void logOut()}
+          onConfirm={() => void leaveAccount()}
           onClose={() => setLeaving(false)}
         >
           <p>Catatan Anda tetap tersimpan di akun Google. Masuk lagi untuk membukanya.</p>
+          {pending > 0 && (
+            <p>
+              {pending} perubahan belum sampai ke akun Google. Bila sekarang tidak ada internet, perubahan itu disimpan di
+              perangkat ini dan dikirim saat Anda masuk lagi di sini.
+            </p>
+          )}
         </ConfirmSheet>
       )}
     </div>

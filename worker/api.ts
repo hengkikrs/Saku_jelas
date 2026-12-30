@@ -14,10 +14,14 @@ export interface Env {
   /** Kuota AI dipakai bersama, jadi satu orang tidak boleh menghabiskannya dalam semenit */
   AI_LIMIT?: RateLimit;
   MAPS_LIMIT?: RateLimit;
+  /** Jatah harian per jaringan, lihat `quota.ts` */
+  AI_QUOTA?: { getByName(name: string): { take(task: string, max: number): Promise<boolean> } };
 }
 
 const MAX_PHOTO = 3_000_000;
 const MAX_JSON = 20_000;
+/** Per jaringan per hari. Jauh di atas pemakaian satu keluarga, jauh di bawah kuota gratis semua pengguna. */
+const DAILY = { struk: 60, tipe: 15 };
 /** Per penyedia. Keduanya harus muat dalam batas tunggu browser, 60 detik. */
 const PATIENCE = 25_000;
 
@@ -137,6 +141,30 @@ async function askInTurn(providers: (() => Promise<Asked>)[]): Promise<Response>
   return problems.every((p) => p === 'quota') ? fail(429, 'quota') : fail(503, 'busy');
 }
 
+/** Satu jaringan: satu alamat IPv4, atau /64 pada IPv6 karena satu pelanggan mendapat seluruh blok itu. */
+export function networkOf(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.split('::').map((part) => (part ? part.split(':') : []));
+  const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return groups
+    .slice(0, 4)
+    .map((g) => (parseInt(g, 16) || 0).toString(16))
+    .join(':');
+}
+
+/** Harinya menurut UTC, sama dengan kuota gratis Cloudflare dan OpenRouter: berganti pukul 07.00 WIB. */
+async function withinDay(task: keyof typeof DAILY, network: string, { AI_QUOTA }: Env): Promise<boolean> {
+  if (!AI_QUOTA) return true;
+  const day = new Date().toISOString().slice(0, 10);
+  try {
+    return await AI_QUOTA.getByName(`${day}|${network}`).take(task, DAILY[task]);
+  } catch (err) {
+    // Penghitungnya sedang tidak bisa dihubungi: batas per menit tetap berlaku
+    console.error('jatah harian', err instanceof Error ? err.message : 'gagal');
+    return true;
+  }
+}
+
 /** Membuka tautan pendek Google Maps. Hanya tujuan pengalihannya yang dibaca, halamannya tidak diambil. */
 async function openMapsLink(raw: unknown): Promise<Response> {
   if (typeof raw !== 'string' || !URL.canParse(raw)) return fail(400, 'link');
@@ -163,8 +191,8 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   if (request.headers.get('Origin') !== url.origin) return fail(403, 'origin');
 
   const limiter = task === 'peta' ? env.MAPS_LIMIT : env.AI_LIMIT;
-  const visitor = request.headers.get('CF-Connecting-IP') ?? 'unknown';
-  if (limiter && !(await limiter.limit({ key: visitor })).success) return fail(429, 'limit');
+  const network = networkOf(request.headers.get('CF-Connecting-IP') ?? 'unknown');
+  if (limiter && !(await limiter.limit({ key: network })).success) return fail(429, 'limit');
 
   if (task !== 'peta' && !env.AI && !env.OPENROUTER_API_KEY) return fail(503, 'off');
 
@@ -173,6 +201,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
 
   if (task === 'struk') {
     if (body[0] !== 0xff || body[1] !== 0xd8 || body[2] !== 0xff) return fail(415, 'photo');
+    if (!(await withinDay('struk', network, env))) return fail(429, 'daily');
     const question = receiptQuestion((body as Uint8Array & { toBase64(): string }).toBase64());
     return askInTurn([() => askCloudflare(question, env), () => askOpenRouter(question, OPENROUTER_PHOTO, env)]);
   }
@@ -180,5 +209,6 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   if (task === 'peta') return openMapsLink((json as { url?: unknown } | null)?.url);
   const question = adviceQuestion(json);
   if (!question) return fail(400, 'facts');
+  if (!(await withinDay('tipe', network, env))) return fail(429, 'daily');
   return askInTurn([() => askOpenRouter(question, OPENROUTER_TEXT, env), () => askCloudflare(question, env)]);
 }

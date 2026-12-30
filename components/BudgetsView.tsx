@@ -45,7 +45,7 @@ interface BudgetsViewProps {
     deadline: string;
     color: GoalColor;
   }) => Promise<void>;
-  onUpdateGoalAmount: (id: string, currentAmount: number) => Promise<void>;
+  onFillGoal: (id: string, amount: number) => Promise<void>;
   onDeleteGoal: (id: string) => Promise<void>;
 }
 
@@ -63,7 +63,7 @@ export function BudgetsView({
   transactions,
   onToast,
   onAddGoal,
-  onUpdateGoalAmount,
+  onFillGoal,
   onDeleteGoal,
 }: BudgetsViewProps) {
   const { categories, upsertBudget, deleteBudget, saveCategory, deleteCategory, restoreCategory } = useStore();
@@ -436,7 +436,7 @@ export function BudgetsView({
                         const add = Number(depositVal);
                         setDepositId(null);
                         setDepositVal('');
-                        if (add > 0) await onUpdateGoalAmount(goal.id, goal.currentAmount + add);
+                        if (add > 0) await onFillGoal(goal.id, add);
                       }}
                       className="flex items-center gap-2"
                     >

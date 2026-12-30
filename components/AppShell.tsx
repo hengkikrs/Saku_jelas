@@ -114,7 +114,9 @@ export function AppShell() {
     deleteTransaction,
     categories,
     addGoal,
-    updateGoalAmount,
+    fillGoal,
+    pending,
+    syncProblem,
     deleteGoal,
     saveAccount,
     saveTransfer,
@@ -366,6 +368,16 @@ export function AppShell() {
   };
 
   const page = PAGES[activeTab];
+  const savedWhere =
+    mode === 'local'
+      ? 'Tersimpan di perangkat ini'
+      : !pending
+        ? syncProblem === 'offline'
+          ? 'Sedang offline, menampilkan catatan terakhir'
+          : 'Tersimpan di akun Anda'
+        : syncProblem
+          ? `${pending} perubahan menunggu ${syncProblem === 'offline' ? 'internet' : 'dikirim ke akun Anda'}`
+          : 'Mengirim ke akun Anda...';
   const userName = profile.username || user?.email || 'Pengguna';
   const isEmpty = !loading && transactions.length === 0;
 
@@ -604,7 +616,7 @@ export function AppShell() {
 
           <div className="no-print flex flex-col gap-2 max-sm:w-full sm:items-end">
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-3">
-              {demo ? 'Berisi data contoh' : mode === 'cloud' ? 'Tersimpan di akun Anda' : 'Tersimpan di perangkat ini'}
+              <span role="status">{demo && !pending ? 'Berisi data contoh' : savedWhere}</span>
               {demo && (
                 <button
                   type="button"
@@ -715,7 +727,7 @@ export function AppShell() {
                   transactions={transactions}
                   onToast={showToast}
                   onAddGoal={addGoal}
-                  onUpdateGoalAmount={updateGoalAmount}
+                  onFillGoal={fillGoal}
                   onDeleteGoal={deleteGoal}
                 />
               )}

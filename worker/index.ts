@@ -1,5 +1,7 @@
 import { handleApi, type Env } from './api';
 
+export { AiQuota } from './quota';
+
 const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (new URL(request.url).pathname.startsWith('/api/')) return handleApi(request, env);

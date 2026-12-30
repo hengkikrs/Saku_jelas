@@ -1,28 +1,8 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  documentId,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  startAfter,
-  updateDoc,
-  where,
-  writeBatch,
-  type DocumentData,
-  type QueryDocumentSnapshot,
-} from 'firebase/firestore';
-import { db } from '@/lib/firebase';
-import { handleFirestoreError, OperationType } from '@/lib/firestore-errors';
 import { useFirebaseAuth } from './FirebaseProvider';
+import type { User } from 'firebase/auth';
 import {
   BLUEPRINT_LIMITS,
   type BudgetItem,
@@ -45,19 +25,13 @@ import {
   accountOf,
   emptyWealth,
   readWealth,
-  removeAccount,
   saveAccount as withAccount,
-  sortTransfers,
   type AccountInput,
 } from '@/lib/accounts';
 import {
   activeBudgets,
-  budgetCategory,
   categoryBook,
-  cloudCategory,
   ownBudgetId,
-  removeCategory,
-  restoreCategory as withRestored,
   saveCategory as withCategory,
   withCurrentCategory,
   type CategoryBook,
@@ -66,30 +40,28 @@ import {
 import { emptyData, hasDemo, mergeData, readBackup, withoutDemo, writeBackup, type Backup, type UserData } from '@/lib/backup';
 import { cleanAmount, cleanDate, cleanText, cleanTime, cleanTransaction, type TransactionInput } from '@/lib/clean';
 import { getCurrentMonthKey, getTodayDateStr } from '@/lib/finance-utils';
-import { decodeLocation, encodeLocation } from '@/lib/geo';
 import { forgetAdvice } from '@/lib/money-advice';
 import { listPhotoIds, photoToUrl, putPhoto, removePhoto, urlToPhoto } from '@/lib/photos';
+import { CloudError, Sync, type CloudProblem, type CloudProfile, type SyncView } from '@/lib/sync';
+import { applyChanges, diffData, diffWealth, type Change } from '@/lib/sync-data';
+import { browserStore } from '@/lib/sync-device';
 
 // Awalan lama "sakujelas" dipertahankan agar catatan lokal pengguna tidak hilang
 const LOCAL_TX_KEY = 'sakujelas_local_transactions_v1';
 const LOCAL_BUDGET_KEY = 'sakujelas_local_budgets_v1';
 const LOCAL_GOAL_KEY = 'sakujelas_local_goals_v1';
 const LOCAL_PROFILE_KEY = 'cuanchill_profile';
-// Akun, transfer, aset, dan utang selalu punya salinan di perangkat, lihat `users/{uid}/wealth/data`
-const wealthKey = (uid: string | null) => `cuanchill_wealth_v1_${uid ?? 'local'}`;
+const LOCAL_WEALTH_KEY = 'cuanchill_wealth_v1_local';
+/** Salinan daftar akun pengguna Google dari versi lama aplikasi, sebelum ada `lib/sync.ts` */
+const oldWealthKey = (uid: string) => `cuanchill_wealth_v1_${uid}`;
 const LOCAL_OWNER = 'demo-local';
-/** Batas Firestore 500 operasi per batch */
-const BATCH_SIZE = 400;
 
 /** undefined: foto tidak diubah, null: dihapus, Blob: foto baru */
 export type PhotoChange = Blob | null | undefined;
 export type TransferInput = Omit<TransferItem, 'id'>;
 
-export interface UserProfile {
-  username: string;
-  /** Tanggal akun dibuat, atau tanggal pertama kali memakai aplikasi tanpa akun */
-  joinedAt: string;
-}
+/** `joinedAt`: tanggal akun dibuat, atau tanggal pertama kali memakai aplikasi tanpa akun */
+export type UserProfile = CloudProfile;
 
 /** `transactions` dan `budgets` di sini sudah memakai kategori yang berlaku sekarang. */
 interface StoreContextValue extends UserData {
@@ -108,6 +80,12 @@ interface StoreContextValue extends UserData {
   saveUsername: (username: string) => Promise<void>;
   /** Akun, transfer, dan aset ikut tersimpan di akun Google, bukan hanya di perangkat ini */
   wealthSynced: boolean;
+  /** Perubahan yang sudah aman di perangkat ini tetapi belum sampai ke akun Google */
+  pending: number;
+  /** Kenapa belum sampai; null bila sedang dikirim */
+  syncProblem: CloudProblem | null;
+  /** Keluar dari akun Google. Salinan di perangkat ini dihapus kecuali masih ada yang belum terkirim. */
+  leaveAccount: () => Promise<void>;
   saveWealth: (next: WealthData) => void;
   saveAccount: (input: AccountInput, id?: string) => void;
   deleteAccount: (id: string) => void;
@@ -127,7 +105,7 @@ interface StoreContextValue extends UserData {
     deadline: string;
     color: GoalColor;
   }) => Promise<void>;
-  updateGoalAmount: (id: string, currentAmount: number) => Promise<void>;
+  fillGoal: (id: string, amount: number) => Promise<void>;
   deleteGoal: (id: string) => Promise<void>;
   /** 'empty' menghapus semua catatan, 'demo' menggantinya dengan data contoh */
   resetData: (to: 'empty' | 'demo') => Promise<void>;
@@ -181,24 +159,26 @@ function loadList<T>(key: string, fallback: () => T[]): T[] {
   return initial;
 }
 
-/** `savedAt` 0 berarti belum pernah disimpan di perangkat ini. */
-function loadWealth(uid: string | null): { wealth: WealthData; savedAt: number } {
-  const raw = readLocal(wealthKey(uid)) as { savedAt?: number } | null;
-  const wealth = readWealth(raw);
-  if (wealth) return { wealth, savedAt: Number(raw?.savedAt) || 1 };
-  return { wealth: uid ? emptyWealth() : createSeedWealth(), savedAt: 0 };
-}
-
 function loadDevice(): UserData {
   const transactions = sortTx(loadList(LOCAL_TX_KEY, () => createSeedTransactions(LOCAL_OWNER)));
-  const { wealth, savedAt } = loadWealth(null);
   return {
     transactions,
     budgets: loadList(LOCAL_BUDGET_KEY, () => createSeedBudgets(LOCAL_OWNER)),
     goals: loadList(LOCAL_GOAL_KEY, () => createSeedGoals(LOCAL_OWNER)),
     // Akun contoh hanya untuk yang masih memakai data contoh, bukan untuk catatan sendiri
-    wealth: savedAt === 0 && !hasDemo(transactions) ? emptyWealth() : wealth,
+    wealth: readWealth(readLocal(LOCAL_WEALTH_KEY)) ?? (hasDemo(transactions) ? createSeedWealth() : emptyWealth()),
   };
+}
+
+/** Menyimpan bagian yang berubah saja. false bila penyimpanannya penuh atau diblokir. */
+function saveDevice(prev: UserData, next: UserData): boolean {
+  const saved = [
+    prev.transactions === next.transactions || writeLocal(LOCAL_TX_KEY, next.transactions),
+    prev.budgets === next.budgets || writeLocal(LOCAL_BUDGET_KEY, next.budgets),
+    prev.goals === next.goals || writeLocal(LOCAL_GOAL_KEY, next.goals),
+    prev.wealth === next.wealth || writeLocal(LOCAL_WEALTH_KEY, { ...next.wealth, savedAt: Date.now() }),
+  ];
+  return !saved.includes(false);
 }
 
 function loadLocalProfile(transactions: TransactionItem[]): UserProfile {
@@ -211,103 +191,58 @@ function loadLocalProfile(transactions: TransactionItem[]): UserProfile {
   return profile;
 }
 
-/* ---------- Bentuk dokumen Firestore ---------- */
+/* ---------- Akun Google ---------- */
 
-const txFields = (t: TransactionItem) => ({
-  title: t.title,
-  merchant: t.merchant,
-  type: t.type,
-  amount: t.amount,
-  category: cloudCategory(t.category).category,
-  paymentMethod: t.paymentMethod,
-  location: encodeLocation(t.location, t.lat, t.lng, t.region, t.accountId, cloudCategory(t.category).own),
-  district: t.district,
-  date: t.date,
-  time: t.time,
-  notes: t.notes,
-  receiptSource: t.receiptSource,
-  itemsSummary: t.itemsSummary,
-});
-const budgetFields = (b: BudgetItem) => ({
-  category: cloudCategory(b.category).category,
-  limitAmount: b.limitAmount,
-  month: b.month,
-});
-const goalFields = (g: GoalItem) => ({
-  name: g.name,
-  targetAmount: g.targetAmount,
-  currentAmount: g.currentAmount,
-  deadline: g.deadline,
-  color: g.color,
+const accountProfile = (user: User): UserProfile => ({
+  username: cleanText(user.displayName || user.email?.split('@')[0], BLUEPRINT_LIMITS.usernameMax) || 'Pengguna',
+  joinedAt: getTodayDateStr(new Date(user.metadata.creationTime ?? Date.now())),
 });
 
-/** Semua dokumen satu koleksi; tanpa ini saldo salah begitu catatan melewati satu halaman. */
-async function fetchAll(path: string, uid: string): Promise<QueryDocumentSnapshot<DocumentData>[]> {
-  const PAGE = 500;
-  const all: QueryDocumentSnapshot<DocumentData>[] = [];
-  for (;;) {
-    const last = all[all.length - 1];
-    const page = await getDocs(
-      query(
-        collection(db, path),
-        where('ownerId', '==', uid),
-        orderBy(documentId()),
-        ...(last ? [startAfter(last)] : []),
-        limit(PAGE)
-      )
-    ).catch((e) => handleFirestoreError(e, OperationType.LIST, path));
-    all.push(...page.docs);
-    if (page.docs.length < PAGE) return all;
+/** Sebab yang perlu diketahui pengguna; antrean yang menunggu internet cukup ditulis di bawah judul halaman. */
+function syncMessage({ ready, problem, pending, refused }: SyncView): string | null {
+  if (!ready && problem) {
+    const later = 'Yang Anda catat sekarang tersimpan di perangkat ini dan dikirim otomatis nanti.';
+    if (problem === 'quota') return `Kuota harian penyimpanan cloud sudah habis, jadi catatan di akun Google Anda belum bisa dimuat. ${later}`;
+    if (problem === 'offline') return `Tidak ada koneksi internet, jadi catatan di akun Google Anda belum bisa dimuat. ${later}`;
+    return `Catatan di akun Google Anda belum bisa dimuat dan akan dicoba lagi otomatis. ${later}`;
   }
+  if (refused) {
+    return `${refused} perubahan ditolak oleh akun Google dan hanya ada di perangkat ini. Unduh cadangan di halaman Profil supaya tidak hilang.`;
+  }
+  if (problem === 'quota' && pending) {
+    return `Kuota harian penyimpanan cloud sudah habis. ${pending} perubahan aman di perangkat ini dan dikirim otomatis setelah kuotanya pulih besok.`;
+  }
+  return null;
 }
 
-type Write = (batch: ReturnType<typeof writeBatch>) => void;
-
-/** Perubahan yang membuat koleksi di cloud sama dengan `next`; yang baru ditulis lebih dulu daripada yang dihapus. */
-function diffCollection<T extends { id: string }>(
-  path: string,
-  uid: string,
-  prev: T[],
-  next: T[],
-  fields: (item: T) => Record<string, unknown>
-): { writes: Write[]; deletes: Write[] } {
-  const before = new Map(prev.map((item) => [item.id, item]));
-  const writes: Write[] = [];
-  for (const item of next) {
-    const ref = doc(db, path, item.id);
-    const old = before.get(item.id);
-    if (!old) {
-      writes.push((b) =>
-        b.set(ref, { ownerId: uid, ...fields(item), createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
-      );
-    } else if (JSON.stringify(fields(old)) !== JSON.stringify(fields(item))) {
-      writes.push((b) => b.update(ref, { ...fields(item), updatedAt: serverTimestamp() }));
-    }
-  }
-  const kept = new Set(next.map((item) => item.id));
-  const deletes = prev.filter((item) => !kept.has(item.id)).map(({ id }): Write => (b) => b.delete(doc(db, path, id)));
-  return { writes, deletes };
-}
+/** Waktu paling lama menunggu kiriman terakhir saat pengguna keluar */
+const LEAVE_WAIT = 4_000;
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const { user, authReady } = useFirebaseAuth();
+  const { user, authReady, logOut } = useFirebaseAuth();
   const uid = user?.uid ?? null;
 
-  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
-  const [budgets, setBudgets] = useState<BudgetItem[]>([]);
-  const [goals, setGoals] = useState<GoalItem[]>([]);
-  const [wealth, setWealth] = useState<WealthData>(emptyWealth);
+  const [data, setData] = useState<UserData>(emptyData);
   /** Isi terbaru, supaya dua perubahan beruntun tidak saling menimpa sebelum layar digambar ulang */
-  const wealthRef = useRef(wealth);
-  const applyWealth = useCallback((next: WealthData) => {
-    wealthRef.current = next;
-    setWealth(next);
+  const latest = useRef(data);
+  const unsorted = useRef(data.transactions);
+  const show = useCallback((next: UserData) => {
+    const prev = latest.current;
+    // Daftar yang sama tidak diurutkan ulang, supaya layar tidak digambar ulang tanpa perubahan
+    const known = next.transactions === unsorted.current || next.transactions === prev.transactions;
+    if (!known) unsorted.current = next.transactions;
+    latest.current = { ...next, transactions: known ? prev.transactions : sortTx(next.transactions) };
+    setData(latest.current);
   }, []);
-  const [wealthSynced, setWealthSynced] = useState(false);
+  const { transactions, budgets, goals, wealth } = data;
+
+  const sync = useRef<Sync | null>(null);
+  const [view, setView] = useState<SyncView | null>(null);
   const [profile, setProfile] = useState<UserProfile>({ username: '', joinedAt: '' });
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const [photos, setPhotos] = useState<Record<string, number>>({});
 
   const mode: 'local' | 'cloud' = uid ? 'cloud' : 'local';
@@ -335,413 +270,225 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
     } catch {
-      if (photo) setSyncError('Transaksi tersimpan, tetapi fotonya tidak bisa disimpan di perangkat ini.');
+      if (photo) setError('Transaksi tersimpan, tetapi fotonya tidak bisa disimpan di perangkat ini.');
     }
   }, []);
 
-  // Catatan tanpa akun Google disimpan di perangkat
-  const persistLocal = useCallback(
-    (nextTx?: TransactionItem[], nextBudgets?: BudgetItem[], nextGoals?: GoalItem[]) => {
-      if (uid) return;
-      const saved = [
-        !nextTx || writeLocal(LOCAL_TX_KEY, nextTx),
-        !nextBudgets || writeLocal(LOCAL_BUDGET_KEY, nextBudgets),
-        !nextGoals || writeLocal(LOCAL_GOAL_KEY, nextGoals),
-      ];
-      if (saved.includes(false)) setSyncError(STORAGE_FULL);
-    },
-    [uid]
-  );
-
-  const wealthOnline = useRef(false);
-  const pushWealth = useCallback(async (owner: string, next: WealthData, savedAt: number) => {
-    await setDoc(doc(db, `users/${owner}/wealth`, 'data'), {
-      ownerId: owner,
-      payload: JSON.stringify(next),
-      savedAt,
-      updatedAt: serverTimestamp(),
-    });
-  }, []);
+  /* ---------- Tanpa akun: catatan di perangkat ---------- */
 
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady || uid) return;
     let active = true;
-
-    const loadLocalAsync = async () => {
-      await Promise.resolve();
+    void Promise.resolve().then(() => {
       if (!active) return;
       const device = loadDevice();
-      setSyncError(null);
-      setTransactions(device.transactions);
-      setBudgets(device.budgets);
-      setGoals(device.goals);
-      applyWealth(device.wealth);
+      setError(null);
+      setView(null);
+      show(device);
       setProfile(loadLocalProfile(device.transactions));
-      setWealthSynced(false);
       setDeviceIds([]);
-      wealthOnline.current = false;
       setLoading(false);
-    };
-
-    if (!uid || !user) {
-      void loadLocalAsync();
-      return () => {
-        active = false;
-      };
-    }
-
-    /** Aturan Firestore versi lama belum mengenal dokumen ini; saat ditolak, data tetap di perangkat. */
-    const loadCloudWealth = async () => {
-      const device = loadWealth(uid);
-      let result = device.wealth;
-      let online = false;
-      try {
-        const snap = await getDoc(doc(db, `users/${uid}/wealth`, 'data'));
-        const remote = snap.exists() ? readWealth(JSON.parse(String(snap.get('payload')))) : null;
-        online = true;
-        if (remote && Number(snap.get('savedAt')) >= device.savedAt) {
-          result = remote;
-          writeLocal(wealthKey(uid), { ...remote, savedAt: Number(snap.get('savedAt')) });
-        } else if (device.savedAt > 0) {
-          await pushWealth(uid, device.wealth, device.savedAt);
-        }
-      } catch {
-        online = false;
-      }
-      if (!active) return;
-      wealthOnline.current = online;
-      setWealthSynced(online);
-      applyWealth(result);
-    };
-
-    const loadCloud = async () => {
-      await Promise.resolve();
-      if (!active) return;
-      setSyncError(null);
-      setLoading(true);
-      // Catatan pengguna sebelumnya tidak boleh sempat terlihat
-      setTransactions([]);
-      setBudgets([]);
-      setGoals([]);
-      applyWealth(loadWealth(uid).wealth);
-      setDeviceIds(withoutDemo(loadDevice()).transactions.map((t) => t.id));
-      const fallbackName = cleanText(user.displayName || user.email?.split('@')[0], BLUEPRINT_LIMITS.usernameMax) || 'Pengguna';
-      const createdAt = getTodayDateStr(new Date(user.metadata.creationTime ?? Date.now()));
-      setProfile({ username: fallbackName, joinedAt: createdAt });
-      try {
-        const profileRef = doc(db, `users/${uid}/profile`, 'info');
-        const profileSnap = await getDoc(profileRef).catch((e) =>
-          handleFirestoreError(e, OperationType.GET, profileRef.path)
-        );
-        if (profileSnap.exists()) {
-          const since = profileSnap.get('createdAt')?.toDate?.() as Date | undefined;
-          if (active) {
-            setProfile({
-              username: String(profileSnap.get('displayName') || fallbackName),
-              joinedAt: since ? getTodayDateStr(since) : createdAt,
-            });
-          }
-        } else if (user.emailVerified) {
-          await setDoc(profileRef, {
-            ownerId: uid,
-            displayName: fallbackName,
-            currency: 'IDR',
-            monthlyIncomeTarget: 0,
-            seededDemo: false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }).catch((e) => handleFirestoreError(e, OperationType.CREATE, profileRef.path));
-        }
-
-        const [txDocs, budgetDocs, goalDocs] = await Promise.all([
-          fetchAll(`users/${uid}/transactions`, uid),
-          fetchAll(`users/${uid}/budgets`, uid),
-          fetchAll(`users/${uid}/goals`, uid),
-          loadCloudWealth(),
-        ]);
-        if (!active) return;
-
-        setTransactions(
-          sortTx(
-            txDocs.map((d) => {
-              const raw = d.data();
-              const { category = raw.category, ...place } = decodeLocation(String(raw.location ?? ''));
-              // Kategori yang diganti lewat versi lama aplikasi lebih baru daripada titipannya
-              return cleanTransaction(d.id, uid, { ...raw, ...place, category: raw.category === 'Lainnya' ? category : raw.category });
-            })
-          )
-        );
-        setBudgets(
-          budgetDocs.map((d) => ({
-            id: d.id,
-            ownerId: uid,
-            category: budgetCategory(d.id, d.get('category')),
-            limitAmount: Number(d.get('limitAmount') ?? 0),
-            month: String(d.get('month') ?? getCurrentMonthKey()),
-          }))
-        );
-        setGoals(
-          goalDocs.map((d) => ({
-            id: d.id,
-            ownerId: uid,
-            name: String(d.get('name') ?? ''),
-            targetAmount: Number(d.get('targetAmount') ?? 0),
-            currentAmount: Number(d.get('currentAmount') ?? 0),
-            deadline: String(d.get('deadline') ?? ''),
-            color: d.get('color') ?? 'teal',
-          }))
-        );
-      } catch (err) {
-        if (!active) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        setSyncError(
-          msg.toLowerCase().includes('quota')
-            ? 'Kuota harian Firestore tercapai. Kuota akan direset otomatis besok (tengah malam Pacific).'
-            : 'Gagal memuat data cloud. Periksa koneksi internet Anda.'
-        );
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-
-    void loadCloud();
-    return () => {
-      active = false;
-    };
-  }, [authReady, uid, user, pushWealth, applyWealth]);
-
-  // Tab lain yang menyimpan harus terlihat di sini; tanpa ini, simpanan berikutnya menimpa catatannya
-  useEffect(() => {
-    if (!authReady) return;
-    const reload = () => {
-      if (uid) {
-        const device = loadWealth(uid);
-        if (device.savedAt > 0) applyWealth(device.wealth);
-        return;
-      }
-      const device = loadDevice();
-      setTransactions(device.transactions);
-      setBudgets(device.budgets);
-      setGoals(device.goals);
-      applyWealth(device.wealth);
-    };
-    const keys = uid ? [wealthKey(uid)] : [LOCAL_TX_KEY, LOCAL_BUDGET_KEY, LOCAL_GOAL_KEY, wealthKey(null)];
+    });
+    // Tab lain yang menyimpan harus terlihat di sini; tanpa ini, simpanan berikutnya menimpa catatannya
+    const keys = [LOCAL_TX_KEY, LOCAL_BUDGET_KEY, LOCAL_GOAL_KEY, LOCAL_WEALTH_KEY];
     const onStorage = (e: StorageEvent) => {
-      if (e.key && keys.includes(e.key) && e.newValue !== null) reload();
+      if (e.key && keys.includes(e.key) && e.newValue !== null) show(loadDevice());
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [authReady, uid, applyWealth]);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [authReady, uid, show]);
+
+  /* ---------- Akun Google: salinan di perangkat yang disamakan dengan cloud ---------- */
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const store = browserStore(user.uid);
+    const fallback = accountProfile(user);
+    const lockName = `cuanchill-${user.uid}`;
+    const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(lockName);
+    const engine = new Sync({
+      store,
+      cloud: async () => {
+        const { createCloud } = await import('@/lib/sync-cloud').catch(() => {
+          throw new CloudError('offline');
+        });
+        return createCloud(user, fallback);
+      },
+      onView: (next) => {
+        show(next.data);
+        setView(next);
+        if (next.profile) setProfile(next.profile);
+        if (next.ready || next.problem) setLoading(false);
+      },
+      onStored: () => tabs?.postMessage(null),
+      inherit: (cloudSavedAt) => {
+        const old = readLocal(oldWealthKey(user.uid)) as { savedAt?: number } | null;
+        const mine = readWealth(old);
+        return mine && (Number(old?.savedAt) || 1) > cloudSavedAt ? [{ do: 'overlayWealth', wealth: mine }] : [];
+      },
+      lock: navigator.locks ? async (job) => await navigator.locks.request(lockName, job) : undefined,
+      online: () => navigator.onLine,
+      today: getTodayDateStr,
+      makeKey: () => crypto.randomUUID().slice(0, 13),
+    });
+    sync.current = engine;
+
+    const wake = () => {
+      if (document.visibilityState === 'visible') void engine.sync();
+    };
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!store.lasting() && engine.view().pending) e.preventDefault();
+    };
+    if (tabs) tabs.onmessage = () => void engine.reload();
+    window.addEventListener('online', wake);
+    window.addEventListener('beforeunload', warn);
+    document.addEventListener('visibilitychange', wake);
+
+    void Promise.resolve().then(() => {
+      if (sync.current !== engine) return;
+      setError(null);
+      setLoading(true);
+      // Catatan pengguna sebelumnya tidak boleh sempat terlihat
+      setView(null);
+      show(emptyData());
+      setProfile(fallback);
+      setDeviceIds(withoutDemo(loadDevice()).transactions.map((t) => t.id));
+      void engine.start().then(() => {
+        // Isinya sudah diambil alih; bila belum, kuncinya masih dibutuhkan saat dibuka berikutnya
+        if (engine.view().ready && store.lasting()) window.localStorage.removeItem(oldWealthKey(user.uid));
+      });
+    });
+
+    return () => {
+      sync.current = null;
+      engine.stop();
+      tabs?.close();
+      window.removeEventListener('online', wake);
+      window.removeEventListener('beforeunload', warn);
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [authReady, user, show]);
+
+  const leaveAccount = useCallback(async () => {
+    const engine = sync.current;
+    if (engine) {
+      const late = new Promise<void>((done) => setTimeout(done, LEAVE_WAIT));
+      if (engine.view().pending) await Promise.race([engine.sync(), late]);
+      await Promise.race([engine.leave(), late]);
+    }
+    await logOut();
+  }, [logOut]);
+
+  /** Selesai begitu perubahannya tersimpan di perangkat ini, dengan atau tanpa internet. */
+  const save = useCallback(
+    async (changes: Change[]) => {
+      setError(null);
+      if (sync.current) return sync.current.commit(changes);
+      const prev = latest.current;
+      show(applyChanges(prev, changes));
+      if (!saveDevice(prev, latest.current)) setError(STORAGE_FULL);
+    },
+    [show]
+  );
+  const owner = uid ?? LOCAL_OWNER;
 
   /* ---------- Transaksi ---------- */
 
   const addTransaction = useCallback(
     async (input: TransactionInput, photo?: PhotoChange) => {
-      setSyncError(null);
-      const item = cleanTransaction(makeId('tx'), uid ?? LOCAL_OWNER, input);
-      if (uid) {
-        const ref = doc(db, `users/${uid}/transactions`, item.id);
-        await setDoc(ref, {
-          ownerId: uid,
-          ...txFields(item),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }).catch((e) => handleFirestoreError(e, OperationType.CREATE, ref.path));
-      }
-      setTransactions((prev) => {
-        const next = sortTx([item, ...prev]);
-        persistLocal(next);
-        return next;
-      });
+      const item = cleanTransaction(makeId('tx'), owner, input);
+      await save([{ do: 'putTransaction', item }]);
       if (photo) await changePhoto(item.id, photo);
     },
-    [uid, persistLocal, changePhoto]
+    [owner, save, changePhoto]
   );
 
   const updateTransaction = useCallback(
     async (id: string, input: Partial<TransactionInput>, photo?: PhotoChange) => {
-      setSyncError(null);
-      const existing = transactions.find((t) => t.id === id);
+      const existing = latest.current.transactions.find((t) => t.id === id);
       if (!existing) return;
       // Form selalu mengirim lat, lng, region, dan accountId; undefined berarti dihapus pengguna
       const item = cleanTransaction(id, existing.ownerId, { ...existing, ...input });
-      if (uid) {
-        const ref = doc(db, `users/${uid}/transactions`, id);
-        await updateDoc(ref, { ...txFields(item), updatedAt: serverTimestamp() }).catch((e) =>
-          handleFirestoreError(e, OperationType.UPDATE, ref.path)
-        );
-      }
-      setTransactions((prev) => {
-        const next = sortTx(prev.map((t) => (t.id === id ? item : t)));
-        persistLocal(next);
-        return next;
-      });
+      await save([{ do: 'putTransaction', item }]);
       await changePhoto(id, photo);
     },
-    [uid, transactions, persistLocal, changePhoto]
+    [save, changePhoto]
   );
 
   const deleteTransaction = useCallback(
     async (id: string) => {
-      setSyncError(null);
-      if (uid) {
-        const ref = doc(db, `users/${uid}/transactions`, id);
-        await deleteDoc(ref).catch((e) => handleFirestoreError(e, OperationType.DELETE, ref.path));
-      }
-      setTransactions((prev) => {
-        const next = prev.filter((t) => t.id !== id);
-        persistLocal(next);
-        return next;
-      });
+      await save([{ do: 'dropTransaction', id }]);
       if (photos[id]) await changePhoto(id, null);
     },
-    [uid, persistLocal, photos, changePhoto]
+    [save, photos, changePhoto]
   );
 
   /* ---------- Anggaran dan kantong ---------- */
 
   const upsertBudget = useCallback(
-    async (category: Category, limitAmount: number, month?: string) => {
-      setSyncError(null);
-      const targetMonth = month ?? getCurrentMonthKey();
-      const existing = budgets.find((b) => b.category === category && b.month === targetMonth);
-      const item: BudgetItem = {
-        id: existing?.id ?? ownBudgetId(category, targetMonth) ?? makeId('bgt'),
-        ownerId: uid ?? LOCAL_OWNER,
-        category,
-        limitAmount: Math.max(1, cleanAmount(limitAmount)),
-        month: targetMonth,
-      };
-      if (uid) {
-        const ref = doc(db, `users/${uid}/budgets`, item.id);
-        await (existing
-          ? updateDoc(ref, { ...budgetFields(item), updatedAt: serverTimestamp() })
-          : setDoc(ref, {
-              ownerId: uid,
-              ...budgetFields(item),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            })
-        ).catch((e) => handleFirestoreError(e, OperationType.WRITE, ref.path));
-      }
-      setBudgets((prev) => {
-        const next = existing ? prev.map((b) => (b.id === item.id ? item : b)) : [...prev, item];
-        persistLocal(undefined, next);
-        return next;
-      });
-    },
-    [uid, budgets, persistLocal]
+    (category: Category, limitAmount: number, month = getCurrentMonthKey()) =>
+      save([
+        {
+          do: 'putBudget',
+          item: {
+            id: ownBudgetId(category, month) ?? makeId('bgt'),
+            ownerId: owner,
+            category,
+            limitAmount: Math.max(1, cleanAmount(limitAmount)),
+            month,
+          },
+        },
+      ]),
+    [owner, save]
   );
 
   // Batas terbawa dari bulan ke bulan, jadi semua bulannya dihapus supaya batas lama tidak muncul lagi
-  const deleteBudget = useCallback(
-    async (category: Category) => {
-      setSyncError(null);
-      if (uid) {
-        const path = `users/${uid}/budgets`;
-        const batch = writeBatch(db);
-        for (const b of budgets) if (b.category === category) batch.delete(doc(db, path, b.id));
-        await batch.commit().catch((e) => handleFirestoreError(e, OperationType.DELETE, path));
-      }
-      setBudgets((prev) => {
-        const next = prev.filter((b) => b.category !== category);
-        persistLocal(undefined, next);
-        return next;
-      });
-    },
-    [uid, budgets, persistLocal]
-  );
+  const deleteBudget = useCallback((category: Category) => save([{ do: 'dropBudgetsOf', category }]), [save]);
 
   const addGoal = useCallback<StoreContextValue['addGoal']>(
-    async (input) => {
-      setSyncError(null);
-      const item: GoalItem = {
-        id: makeId('goal'),
-        ownerId: uid ?? LOCAL_OWNER,
-        name: cleanText(input.name, BLUEPRINT_LIMITS.goalNameMax) || 'Tabungan Baru',
-        targetAmount: Math.max(1, cleanAmount(input.targetAmount)),
-        currentAmount: cleanAmount(input.currentAmount),
-        deadline: cleanDate(input.deadline) ?? '',
-        color: input.color,
-      };
-      if (uid) {
-        const ref = doc(db, `users/${uid}/goals`, item.id);
-        await setDoc(ref, {
-          ownerId: uid,
-          ...goalFields(item),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        }).catch((e) => handleFirestoreError(e, OperationType.CREATE, ref.path));
-      }
-      setGoals((prev) => {
-        const next = [...prev, item];
-        persistLocal(undefined, undefined, next);
-        return next;
-      });
-    },
-    [uid, persistLocal]
+    (input) =>
+      save([
+        {
+          do: 'putGoal',
+          item: {
+            id: makeId('goal'),
+            ownerId: owner,
+            name: cleanText(input.name, BLUEPRINT_LIMITS.goalNameMax) || 'Tabungan Baru',
+            targetAmount: Math.max(1, cleanAmount(input.targetAmount)),
+            currentAmount: cleanAmount(input.currentAmount),
+            deadline: cleanDate(input.deadline) ?? '',
+            color: input.color,
+          },
+        },
+      ]),
+    [owner, save]
   );
 
-  const updateGoalAmount = useCallback(
-    async (id: string, currentAmount: number) => {
-      setSyncError(null);
-      const amount = cleanAmount(currentAmount);
-      if (uid) {
-        const ref = doc(db, `users/${uid}/goals`, id);
-        await updateDoc(ref, { currentAmount: amount, updatedAt: serverTimestamp() }).catch((e) =>
-          handleFirestoreError(e, OperationType.UPDATE, ref.path)
-        );
-      }
-      setGoals((prev) => {
-        const next = prev.map((g) => (g.id === id ? { ...g, currentAmount: amount } : g));
-        persistLocal(undefined, undefined, next);
-        return next;
-      });
-    },
-    [uid, persistLocal]
+  const fillGoal = useCallback(
+    (id: string, amount: number) => save([{ do: 'fillGoal', id, amount: cleanAmount(amount) }]),
+    [save]
   );
 
-  const deleteGoal = useCallback(
-    async (id: string) => {
-      setSyncError(null);
-      if (uid) {
-        const ref = doc(db, `users/${uid}/goals`, id);
-        await deleteDoc(ref).catch((e) => handleFirestoreError(e, OperationType.DELETE, ref.path));
-      }
-      setGoals((prev) => {
-        const next = prev.filter((g) => g.id !== id);
-        persistLocal(undefined, undefined, next);
-        return next;
-      });
-    },
-    [uid, persistLocal]
-  );
+  const deleteGoal = useCallback((id: string) => save([{ do: 'dropGoal', id }]), [save]);
 
   /* ---------- Akun, transfer, aset, kategori ---------- */
 
-  const saveWealth = useCallback(
-    (next: WealthData) => {
-      const savedAt = Date.now();
-      applyWealth(next);
-      if (!writeLocal(wealthKey(uid), { ...next, savedAt }) && !uid) setSyncError(STORAGE_FULL);
-      if (uid && wealthOnline.current) {
-        void pushWealth(uid, next, savedAt).catch(() => {
-          setSyncError('Perubahan akun tersimpan di perangkat ini, tetapi belum sampai ke akun Google Anda.');
-        });
-      }
-    },
-    [uid, pushWealth, applyWealth]
-  );
+  // `next` dibuat dari daftar yang sedang tampil, jadi selisihnya juga dihitung dari sana
+  const saveWealth = useCallback((next: WealthData) => void save(diffWealth(wealth, next)), [wealth, save]);
 
   const saveAccount = useCallback(
     (input: AccountInput, id?: string) => {
       const accountId = id ?? `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      saveWealth(withAccount(wealthRef.current, transactions, getTodayDateStr(), accountId, input));
+      const now = latest.current;
+      void save(diffWealth(now.wealth, withAccount(now.wealth, now.transactions, getTodayDateStr(), accountId, input)));
     },
-    [transactions, saveWealth]
+    [save]
   );
 
-  const deleteAccount = useCallback((id: string) => saveWealth(removeAccount(wealthRef.current, id)), [saveWealth]);
+  const deleteAccount = useCallback((id: string) => void save([{ do: 'dropAccount', id }]), [save]);
 
   const saveTransfer = useCallback(
     (input: TransferInput, id?: string) => {
@@ -754,130 +501,105 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         time: cleanTime(input.time),
         notes: cleanText(input.notes, BLUEPRINT_LIMITS.notesMax),
       };
-      const now = wealthRef.current;
-      saveWealth({ ...now, transfers: sortTransfers([item, ...now.transfers.filter((t) => t.id !== item.id)]) });
+      void save([{ do: 'putTransfer', item }]);
     },
-    [saveWealth]
+    [save]
   );
 
-  const deleteTransfer = useCallback(
-    (id: string) =>
-      saveWealth({ ...wealthRef.current, transfers: wealthRef.current.transfers.filter((t) => t.id !== id) }),
-    [saveWealth]
-  );
+  const deleteTransfer = useCallback((id: string) => void save([{ do: 'dropTransfer', id }]), [save]);
 
   const saveCategory = useCallback(
-    (id: Category, input: CategoryInput) =>
-      saveWealth({ ...wealthRef.current, categories: withCategory(wealthRef.current.categories, id, input) }),
-    [saveWealth]
+    (id: Category, input: CategoryInput) => {
+      const now = latest.current.wealth;
+      void save(diffWealth(now, { ...now, categories: withCategory(now.categories, id, input) }));
+    },
+    [save]
   );
 
   const deleteCategory = useCallback(
-    async (id: Category, into: Category) => {
-      if (budgets.some((b) => b.category === id)) await deleteBudget(id);
-      const now = wealthRef.current;
-      saveWealth({ ...now, categories: removeCategory(now.categories, id, into) });
-    },
-    [budgets, deleteBudget, saveWealth]
+    (id: Category, into: Category) =>
+      save([
+        { do: 'dropBudgetsOf', category: id },
+        { do: 'dropCategory', id, into },
+      ]),
+    [save]
   );
 
-  const restoreCategory = useCallback(
-    (id: Category) =>
-      saveWealth({ ...wealthRef.current, categories: withRestored(wealthRef.current.categories, id) }),
-    [saveWealth]
-  );
+  const restoreCategory = useCallback((id: Category) => void save([{ do: 'restoreCategory', id }]), [save]);
 
   /* ---------- Profil dan seluruh data ---------- */
 
   const saveUsername = useCallback(
     async (value: string) => {
       const username = cleanText(value, BLUEPRINT_LIMITS.usernameMax);
-      if (uid) {
-        const ref = doc(db, `users/${uid}/profile`, 'info');
-        await updateDoc(ref, { displayName: username || 'Pengguna', updatedAt: serverTimestamp() }).catch((e) =>
-          handleFirestoreError(e, OperationType.UPDATE, ref.path)
-        );
-      } else {
-        writeLocal(LOCAL_PROFILE_KEY, { ...profile, username });
-      }
+      if (sync.current) return save([{ do: 'rename', username: username || 'Pengguna' }]);
+      writeLocal(LOCAL_PROFILE_KEY, { ...profile, username });
       setProfile((prev) => ({ ...prev, username }));
     },
-    [uid, profile]
+    [profile, save]
   );
 
   /** Mengganti seluruh catatan sekaligus, di cloud hanya bagian yang berbeda. */
   const replaceAll = useCallback(
-    async (next: UserData) => {
-      setSyncError(null);
-      if (uid) {
-        const path = `users/${uid}`;
-        const parts = [
-          diffCollection(`${path}/transactions`, uid, transactions, next.transactions, txFields),
-          diffCollection(`${path}/budgets`, uid, budgets, next.budgets, budgetFields),
-          diffCollection(`${path}/goals`, uid, goals, next.goals, goalFields),
-        ];
-        const ops = [...parts.flatMap((p) => p.writes), ...parts.flatMap((p) => p.deletes)];
-        for (let i = 0; i < ops.length; i += BATCH_SIZE) {
-          const batch = writeBatch(db);
-          for (const op of ops.slice(i, i + BATCH_SIZE)) op(batch);
-          await batch.commit().catch((e) => handleFirestoreError(e, OperationType.WRITE, path));
-        }
-      }
+    async (next: UserData, wealth: 'merge' | 'replace') => {
+      const prev = latest.current;
+      await save(diffData(prev, next, wealth));
       const kept = new Set(next.transactions.map((t) => t.id));
-      for (const t of transactions) if (!kept.has(t.id) && photos[t.id]) await changePhoto(t.id, null);
-      const sorted = sortTx(next.transactions);
-      setTransactions(sorted);
-      setBudgets(next.budgets);
-      setGoals(next.goals);
-      persistLocal(sorted, next.budgets, next.goals);
-      saveWealth(next.wealth);
+      for (const t of prev.transactions) if (!kept.has(t.id) && photos[t.id]) await changePhoto(t.id, null);
     },
-    [uid, transactions, budgets, goals, photos, changePhoto, persistLocal, saveWealth]
+    [photos, changePhoto, save]
   );
 
   const resetData = useCallback(
     async (to: 'empty' | 'demo') => {
       forgetAdvice(uid);
-      if (to === 'empty') return replaceAll(emptyData());
+      if (to === 'empty') return replaceAll(emptyData(), 'replace');
       if (!uid) {
-        return replaceAll({
-          transactions: createSeedTransactions(LOCAL_OWNER),
-          budgets: createSeedBudgets(LOCAL_OWNER),
-          goals: createSeedGoals(LOCAL_OWNER),
-          wealth: createSeedWealth(),
-        });
+        return replaceAll(
+          {
+            transactions: createSeedTransactions(LOCAL_OWNER),
+            budgets: createSeedBudgets(LOCAL_OWNER),
+            goals: createSeedGoals(LOCAL_OWNER),
+            wealth: createSeedWealth(),
+          },
+          'replace'
+        );
       }
       // Di cloud contohnya sedikit saja supaya hemat kuota
-      return replaceAll({
-        ...emptyData(),
-        transactions: createCompactCloudSeedTransactions(uid),
-        budgets: createSeedBudgets(uid).slice(0, 5),
-      });
+      return replaceAll(
+        {
+          ...emptyData(),
+          transactions: createCompactCloudSeedTransactions(uid),
+          budgets: createSeedBudgets(uid).slice(0, 5),
+        },
+        'replace'
+      );
     },
     [uid, replaceAll]
   );
 
   const exportBackup = useCallback(async () => {
-    const data: UserData = { transactions, budgets, goals, wealth };
     const saved: Record<string, string> = {};
     for (const { id } of transactions) {
       const url = photos[id] ? await photoToUrl(id) : null;
       if (url) saved[id] = url;
     }
     return writeBackup(data, { exportedAt: new Date().toISOString(), username: profile.username, photos: saved });
-  }, [transactions, budgets, goals, wealth, photos, profile.username]);
+  }, [data, transactions, photos, profile.username]);
 
-  const readBackupFile = useCallback((text: string) => readBackup(text, uid ?? LOCAL_OWNER), [uid]);
+  const readBackupFile = useCallback((text: string) => readBackup(text, owner), [owner]);
 
   const importBackup = useCallback(
     async (backup: Backup, how: 'merge' | 'replace') => {
-      const known = new Set(how === 'merge' ? transactions.map((t) => t.id) : []);
-      await replaceAll(how === 'merge' ? mergeData({ transactions, budgets, goals, wealth }, backup) : backup);
+      const now = latest.current;
+      const known = new Set(how === 'merge' ? now.transactions.map((t) => t.id) : []);
+      const { transactions, budgets, goals, wealth } = backup;
+      await replaceAll(how === 'merge' ? mergeData(now, backup) : { transactions, budgets, goals, wealth }, how);
       for (const { id } of backup.transactions) {
         if (backup.photos[id] && !known.has(id)) await changePhoto(id, urlToPhoto(backup.photos[id]));
       }
     },
-    [transactions, budgets, goals, wealth, replaceAll, changePhoto]
+    [replaceAll, changePhoto]
   );
 
   const copyDeviceData = useCallback(async () => {
@@ -885,14 +607,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const own = withoutDemo(loadDevice());
     const mine = <T extends { ownerId: string }>(items: T[]) => items.map((item) => ({ ...item, ownerId: uid }));
     await replaceAll(
-      mergeData(
-        { transactions, budgets, goals, wealth },
-        { ...own, transactions: mine(own.transactions), budgets: mine(own.budgets), goals: mine(own.goals) }
-      )
+      mergeData(latest.current, {
+        ...own,
+        transactions: mine(own.transactions),
+        budgets: mine(own.budgets),
+        goals: mine(own.goals),
+      }),
+      'merge'
     );
-  }, [uid, transactions, budgets, goals, wealth, replaceAll]);
+  }, [uid, replaceAll]);
 
-  const clearSyncError = useCallback(() => setSyncError(null), []);
+  const syncText = view && syncMessage(view);
+  const syncError = error ?? (syncText === dismissed ? null : syncText);
+  const clearSyncError = useCallback(() => {
+    setError(null);
+    setDismissed(syncText);
+  }, [syncText]);
+  const wealthSynced = view?.wealthSynced ?? false;
+  const pending = view?.pending ?? 0;
+  const syncProblem = view?.problem ?? null;
   const demo = useMemo(() => hasDemo(transactions), [transactions]);
   const categories = useMemo(() => categoryBook(wealth.categories), [wealth.categories]);
   const shownTransactions = useMemo(() => withCurrentCategory(transactions, categories), [transactions, categories]);
@@ -919,6 +652,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       profile,
       saveUsername,
       wealthSynced,
+      pending,
+      syncProblem,
+      leaveAccount,
       saveWealth,
       saveAccount,
       deleteAccount,
@@ -931,7 +667,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       upsertBudget,
       deleteBudget,
       addGoal,
-      updateGoalAmount,
+      fillGoal,
       deleteGoal,
       resetData,
       exportBackup,
@@ -957,6 +693,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       profile,
       saveUsername,
       wealthSynced,
+      pending,
+      syncProblem,
+      leaveAccount,
       saveWealth,
       saveAccount,
       deleteAccount,
@@ -969,7 +708,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       upsertBudget,
       deleteBudget,
       addGoal,
-      updateGoalAmount,
+      fillGoal,
       deleteGoal,
       resetData,
       exportBackup,
