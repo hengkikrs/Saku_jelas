@@ -4,7 +4,8 @@ import React from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { formatRupiah, type CategoryBreakdownItem } from '@/lib/finance-utils';
 import { cn } from '@/lib/utils';
-import { Ikon, categoryStyle } from './Ikon';
+import { Ikon } from './Ikon';
+import { useStore } from './StoreProvider';
 
 /**
  * Porsi pengeluaran per kategori. Nama, nominal, dan persentase selalu tertulis di
@@ -17,15 +18,16 @@ export function CategoryDonut({
   data: CategoryBreakdownItem[];
   className?: string;
 }) {
+  const { categories } = useStore();
   return (
     <div className={cn('flex flex-col items-center gap-5', className)}>
       <div className="h-[190px] w-[190px] shrink-0">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
             <Pie
-              data={data}
+              data={data.map((c) => ({ ...c, name: categories.name(c.category) }))}
               dataKey="amount"
-              nameKey="category"
+              nameKey="name"
               innerRadius={46}
               outerRadius={90}
               startAngle={90}
@@ -35,7 +37,7 @@ export function CategoryDonut({
               isAnimationActive={false}
             >
               {data.map((c) => (
-                <Cell key={c.category} fill={categoryStyle(c.category).color} />
+                <Cell key={c.category} fill={categories.style(c.category).color} />
               ))}
             </Pie>
             <Tooltip
@@ -53,7 +55,7 @@ export function CategoryDonut({
       </div>
       <ul className="@container w-full min-w-0 flex-1 space-y-2">
         {data.map((c) => {
-          const { color, icon } = categoryStyle(c.category);
+          const { color, icon } = categories.style(c.category);
           return (
             <li key={c.category} className="flex items-center gap-2.5 text-[15px]">
               <span
@@ -63,7 +65,7 @@ export function CategoryDonut({
               />
               <Ikon name={icon} className="-my-1 -mr-0.5" />
               <span className="min-w-0 flex-1 leading-snug @sm:flex @sm:items-center @sm:justify-between @sm:gap-3">
-                <span className="block truncate text-ink">{c.category}</span>
+                <span className="block truncate text-ink">{categories.name(c.category)}</span>
                 <span className="block shrink-0 text-sm text-ink-2 tabular-nums">{formatRupiah(c.amount)}</span>
               </span>
               <span className="w-10 shrink-0 text-right font-extrabold text-ink tabular-nums">

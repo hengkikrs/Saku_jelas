@@ -26,7 +26,7 @@ import { useFirebaseAuth } from './FirebaseProvider';
 import {
   BLUEPRINT_LIMITS,
   type BudgetItem,
-  type ExpenseCategory,
+  type Category,
   type GoalColor,
   type GoalItem,
   type TransactionItem,
@@ -50,6 +50,19 @@ import {
   sortTransfers,
   type AccountInput,
 } from '@/lib/accounts';
+import {
+  activeBudgets,
+  budgetCategory,
+  categoryBook,
+  cloudCategory,
+  ownBudgetId,
+  removeCategory,
+  restoreCategory as withRestored,
+  saveCategory as withCategory,
+  withCurrentCategory,
+  type CategoryBook,
+  type CategoryInput,
+} from '@/lib/categories';
 import { emptyData, hasDemo, mergeData, readBackup, withoutDemo, writeBackup, type Backup, type UserData } from '@/lib/backup';
 import { cleanAmount, cleanDate, cleanText, cleanTime, cleanTransaction, type TransactionInput } from '@/lib/clean';
 import { getCurrentMonthKey, getTodayDateStr } from '@/lib/finance-utils';
@@ -78,7 +91,14 @@ export interface UserProfile {
   joinedAt: string;
 }
 
+/** `transactions` dan `budgets` di sini sudah memakai kategori yang berlaku sekarang. */
 interface StoreContextValue extends UserData {
+  categories: CategoryBook;
+  /** Id baru menambah kategori, id yang sudah ada mengubahnya */
+  saveCategory: (id: Category, input: CategoryInput) => void;
+  /** Catatannya pindah ke `into`, batas anggarannya ikut dihapus */
+  deleteCategory: (id: Category, into: Category) => Promise<void>;
+  restoreCategory: (id: Category) => void;
   mode: 'local' | 'cloud';
   loading: boolean;
   syncError: string | null;
@@ -98,8 +118,8 @@ interface StoreContextValue extends UserData {
   addTransaction: (input: TransactionInput, photo?: PhotoChange) => Promise<void>;
   updateTransaction: (id: string, input: Partial<TransactionInput>, photo?: PhotoChange) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
-  upsertBudget: (category: ExpenseCategory, limitAmount: number, month?: string) => Promise<void>;
-  deleteBudget: (category: ExpenseCategory) => Promise<void>;
+  upsertBudget: (category: Category, limitAmount: number, month?: string) => Promise<void>;
+  deleteBudget: (category: Category) => Promise<void>;
   addGoal: (input: {
     name: string;
     targetAmount: number;
@@ -198,9 +218,9 @@ const txFields = (t: TransactionItem) => ({
   merchant: t.merchant,
   type: t.type,
   amount: t.amount,
-  category: t.category,
+  category: cloudCategory(t.category).category,
   paymentMethod: t.paymentMethod,
-  location: encodeLocation(t.location, t.lat, t.lng, t.region, t.accountId),
+  location: encodeLocation(t.location, t.lat, t.lng, t.region, t.accountId, cloudCategory(t.category).own),
   district: t.district,
   date: t.date,
   time: t.time,
@@ -208,7 +228,11 @@ const txFields = (t: TransactionItem) => ({
   receiptSource: t.receiptSource,
   itemsSummary: t.itemsSummary,
 });
-const budgetFields = (b: BudgetItem) => ({ category: b.category, limitAmount: b.limitAmount, month: b.month });
+const budgetFields = (b: BudgetItem) => ({
+  category: cloudCategory(b.category).category,
+  limitAmount: b.limitAmount,
+  month: b.month,
+});
 const goalFields = (g: GoalItem) => ({
   name: g.name,
   targetAmount: g.targetAmount,
@@ -441,7 +465,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           sortTx(
             txDocs.map((d) => {
               const raw = d.data();
-              return cleanTransaction(d.id, uid, { ...raw, ...decodeLocation(String(raw.location ?? '')) });
+              const { category = raw.category, ...place } = decodeLocation(String(raw.location ?? ''));
+              // Kategori yang diganti lewat versi lama aplikasi lebih baru daripada titipannya
+              return cleanTransaction(d.id, uid, { ...raw, ...place, category: raw.category === 'Lainnya' ? category : raw.category });
             })
           )
         );
@@ -449,7 +475,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           budgetDocs.map((d) => ({
             id: d.id,
             ownerId: uid,
-            category: d.get('category'),
+            category: budgetCategory(d.id, d.get('category')),
             limitAmount: Number(d.get('limitAmount') ?? 0),
             month: String(d.get('month') ?? getCurrentMonthKey()),
           }))
@@ -575,12 +601,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   /* ---------- Anggaran dan kantong ---------- */
 
   const upsertBudget = useCallback(
-    async (category: ExpenseCategory, limitAmount: number, month?: string) => {
+    async (category: Category, limitAmount: number, month?: string) => {
       setSyncError(null);
       const targetMonth = month ?? getCurrentMonthKey();
       const existing = budgets.find((b) => b.category === category && b.month === targetMonth);
       const item: BudgetItem = {
-        id: existing?.id ?? makeId('bgt'),
+        id: existing?.id ?? ownBudgetId(category, targetMonth) ?? makeId('bgt'),
         ownerId: uid ?? LOCAL_OWNER,
         category,
         limitAmount: Math.max(1, cleanAmount(limitAmount)),
@@ -609,7 +635,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // Batas terbawa dari bulan ke bulan, jadi semua bulannya dihapus supaya batas lama tidak muncul lagi
   const deleteBudget = useCallback(
-    async (category: ExpenseCategory) => {
+    async (category: Category) => {
       setSyncError(null);
       if (uid) {
         const path = `users/${uid}/budgets`;
@@ -691,7 +717,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [uid, persistLocal]
   );
 
-  /* ---------- Akun, transfer, aset ---------- */
+  /* ---------- Akun, transfer, aset, kategori ---------- */
 
   const saveWealth = useCallback(
     (next: WealthData) => {
@@ -737,6 +763,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const deleteTransfer = useCallback(
     (id: string) =>
       saveWealth({ ...wealthRef.current, transfers: wealthRef.current.transfers.filter((t) => t.id !== id) }),
+    [saveWealth]
+  );
+
+  const saveCategory = useCallback(
+    (id: Category, input: CategoryInput) =>
+      saveWealth({ ...wealthRef.current, categories: withCategory(wealthRef.current.categories, id, input) }),
+    [saveWealth]
+  );
+
+  const deleteCategory = useCallback(
+    async (id: Category, into: Category) => {
+      if (budgets.some((b) => b.category === id)) await deleteBudget(id);
+      const now = wealthRef.current;
+      saveWealth({ ...now, categories: removeCategory(now.categories, id, into) });
+    },
+    [budgets, deleteBudget, saveWealth]
+  );
+
+  const restoreCategory = useCallback(
+    (id: Category) =>
+      saveWealth({ ...wealthRef.current, categories: withRestored(wealthRef.current.categories, id) }),
     [saveWealth]
   );
 
@@ -847,6 +894,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const clearSyncError = useCallback(() => setSyncError(null), []);
   const demo = useMemo(() => hasDemo(transactions), [transactions]);
+  const categories = useMemo(() => categoryBook(wealth.categories), [wealth.categories]);
+  const shownTransactions = useMemo(() => withCurrentCategory(transactions, categories), [transactions, categories]);
+  const shownBudgets = useMemo(() => activeBudgets(budgets, categories), [budgets, categories]);
   const deviceCount = useMemo(() => {
     const known = new Set(transactions.map((t) => t.id));
     return deviceIds.filter((id) => !known.has(id)).length;
@@ -857,8 +907,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       mode,
       loading,
       syncError,
-      transactions,
-      budgets,
+      transactions: shownTransactions,
+      budgets: shownBudgets,
+      categories,
+      saveCategory,
+      deleteCategory,
+      restoreCategory,
       goals,
       wealth,
       demo,
@@ -891,8 +945,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       mode,
       loading,
       syncError,
-      transactions,
-      budgets,
+      shownTransactions,
+      shownBudgets,
+      categories,
+      saveCategory,
+      deleteCategory,
+      restoreCategory,
       goals,
       wealth,
       demo,

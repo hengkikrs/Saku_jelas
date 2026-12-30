@@ -15,7 +15,7 @@ import { AccountsView } from './AccountsView';
 import { ProfileView } from './ProfileView';
 import { GoogleButton } from './GoogleButton';
 import { CapyDialog } from './CapyDialog';
-import { Ikon, categoryStyle, type IkonName } from './Ikon';
+import { Ikon, type IkonName } from './Ikon';
 import { AccountSheet } from './AccountSheet';
 import { RemovalSheet, askRemoval } from './Sheet';
 import { ShortageSheet, type ShortageAnswer } from './ShortageSheet';
@@ -112,8 +112,7 @@ export function AppShell() {
     addTransaction,
     updateTransaction,
     deleteTransaction,
-    upsertBudget,
-    deleteBudget,
+    categories,
     addGoal,
     updateGoalAmount,
     deleteGoal,
@@ -332,7 +331,7 @@ export function AppShell() {
     if (editingId) showToast(settled.note || 'Perubahan transaksi berhasil disimpan.');
     else {
       setSaved({
-        icon: categoryStyle(data.category).icon,
+        icon: categories.style(data.category).icon,
         title: data.merchant,
         amount: data.amount,
         type: data.type,
@@ -458,7 +457,7 @@ export function AppShell() {
             <Menu className="h-5 w-5" />
           </button>
           <LogoMark className="h-11 w-11 shrink-0" />
-          <Wordmark className="ml-1 text-xl" />
+          <Wordmark className="ml-1 text-xl max-[359px]:hidden" />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" onClick={handleOpenAdd} className={`${btnPrimary} px-3 py-1.5 shadow-none`}>
@@ -714,8 +713,7 @@ export function AppShell() {
                   budgets={budgets}
                   goals={goals}
                   transactions={transactions}
-                  onUpsertBudget={upsertBudget}
-                  onDeleteBudget={deleteBudget}
+                  onToast={showToast}
                   onAddGoal={addGoal}
                   onUpdateGoalAmount={updateGoalAmount}
                   onDeleteGoal={deleteGoal}

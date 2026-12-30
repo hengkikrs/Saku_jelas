@@ -37,6 +37,7 @@ import {
   heatClass,
   linkButton,
 } from './ui';
+import { useStore } from './StoreProvider';
 
 interface OverviewViewProps {
   /** Catatan pada periode yang dipilih */
@@ -115,6 +116,7 @@ export function OverviewView({
   const today = getTodayDateStr();
   const past = useMemo(() => untilToday(allTransactions, today), [allTransactions, today]);
   const upcoming = allTransactions.length - past.length;
+  const { categories: book } = useStore();
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const categories = useMemo(
     () => computeCategoryBreakdown(transactions),
@@ -375,7 +377,7 @@ export function OverviewView({
                 {budgetStatuses.map(({ budget, spent, remaining, percentage, status }) => (
                   <li key={budget.id} className="space-y-2">
                     <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <span className="truncate font-semibold text-ink">{budget.category}</span>
+                      <span className="truncate font-semibold text-ink">{book.name(budget.category)}</span>
                       <span className={`shrink-0 font-semibold tabular-nums ${TONE_TEXT[status]}`}>
                         {remaining >= 0
                           ? `Sisa ${formatRupiah(remaining, true)}`
@@ -385,7 +387,7 @@ export function OverviewView({
                     <ProgressBar
                       value={percentage}
                       tone={status}
-                      label={`Anggaran ${budget.category} terpakai`}
+                      label={`Anggaran ${book.name(budget.category)} terpakai`}
                     />
                     <p className="text-xs text-ink-3 tabular-nums">
                       {formatRupiah(spent)} dari {formatRupiah(budget.limitAmount)} ({percentage}%)
@@ -395,7 +397,7 @@ export function OverviewView({
               </ul>
               {outside > 0 && (
                 <p className="mt-5 rounded-xl bg-sunken px-3.5 py-2.5 text-sm text-ink-2 tabular-nums">
-                  {formatRupiah(outside)} lagi keluar di kategori tanpa batas: {unbudgeted.map((u) => u.category).join(', ')}.
+                  {formatRupiah(outside)} lagi keluar di kategori tanpa batas: {unbudgeted.map((u) => book.name(u.category)).join(', ')}.
                 </p>
               )}
               </>

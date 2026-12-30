@@ -3,6 +3,8 @@
 import React, { useRef, useState } from 'react';
 import { Check, Download, FileSpreadsheet, LogOut, Moon, Pencil, RotateCcw, Sun, Trash2, Upload, X } from 'lucide-react';
 import type { Backup } from '@/lib/backup';
+import { categoryBook } from '@/lib/categories';
+import { isOwnCategory } from '@/lib/clean';
 import { buildTransactionsCsv, formatDateId } from '@/lib/finance-utils';
 import { BLUEPRINT_LIMITS } from '@/lib/types';
 import { downloadText } from '@/lib/utils';
@@ -20,6 +22,7 @@ function contents(backup: Backup): string[] {
     [transactions.length, 'transaksi'],
     [wealth.accounts.length, 'akun'],
     [wealth.transfers.length, 'transfer'],
+    [categoryBook(wealth.categories).expense.filter(isOwnCategory).length, 'kategori buatan sendiri'],
     [budgets.length, 'batas anggaran'],
     [goals.length, 'kantong tabungan'],
     [wealth.items.length, 'aset dan utang'],
@@ -54,6 +57,7 @@ export function ProfileView({
     budgets,
     goals,
     wealth,
+    categories,
     wealthSynced,
     exportBackup,
     readBackupFile,
@@ -276,7 +280,7 @@ export function ProfileView({
             <button
               type="button"
               onClick={() =>
-                downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(transactions, wealth.accounts, wealth.transfers))
+                downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(transactions, wealth.accounts, wealth.transfers, categories.name))
               }
               className={`${btnQuiet} sm:col-span-2`}
             >
@@ -325,7 +329,7 @@ export function ProfileView({
         <Sheet label="Reset data" onClose={() => onResetOpen(false)} className="space-y-4 p-6">
           <h3 className="text-xl font-semibold text-ink">Reset data?</h3>
           <p className="text-[15px] leading-relaxed text-ink-2">
-            Semua transaksi, akun, transfer, anggaran, kantong, aset, utang, dan foto {cloud ? 'di akun ini' : 'di perangkat ini'}{' '}
+            Semua transaksi, kategori buatan Anda, akun, transfer, anggaran, kantong, aset, utang, dan foto {cloud ? 'di akun ini' : 'di perangkat ini'}{' '}
             akan dihapus dan tidak bisa dikembalikan. Ekspor cadangan dulu kalau Anda masih membutuhkannya.
             {demo && ' Data contoh juga ikut hilang.'}
           </p>

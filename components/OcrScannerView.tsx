@@ -14,9 +14,8 @@ import {
 } from 'lucide-react';
 import {
   BLUEPRINT_LIMITS,
-  EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
-  type ExpenseCategory,
+  type Category,
   type OcrReceiptResult,
   type PaymentMethod,
   type TransactionItem,
@@ -39,7 +38,7 @@ import { Ikon } from './Ikon';
 import { ItemsEditor } from './ItemsEditor';
 import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
 import { useStore, type PhotoChange } from './StoreProvider';
-import { Card, Pill, SectionHeading, Segmented, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
+import { Card, CategoryOptions, Pill, SectionHeading, Segmented, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
 
 interface OcrScannerViewProps {
   onSaveTransaction: (
@@ -98,9 +97,9 @@ export function OcrScannerView({
   const [merchant, setMerchant] = useState('');
   const [title, setTitle] = useState('');
   const [total, setTotal] = useState('');
-  const [category, setCategory] = useState<ExpenseCategory>('Makanan & Minuman');
+  const { wealth, transactions, categories } = useStore();
+  const [category, setCategory] = useState<Category>(() => categories.resolve('Makanan & Minuman'));
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('QRIS');
-  const { wealth, transactions } = useStore();
   const balances = accountBalances(wealth, transactions, getTodayDateStr());
   const [accountId, setAccountId] = useState(MAIN_ACCOUNT);
   const [place, setPlace] = useState<PlaceValue>(() => placeFrom());
@@ -133,7 +132,7 @@ export function OcrScannerView({
     setMerchant(data.merchant);
     setTitle(data.title);
     setTotal(String(data.total || ''));
-    setCategory(data.category);
+    setCategory(categories.resolve(data.category));
     setPaymentMethod(data.paymentMethod);
     setAccountId(guessAccount(wealth.accounts, balances, data.paymentMethod, data.total).id);
     // Alamat di struk lebih tepat daripada nama jalan dari GPS, jadi dianggap diketik
@@ -562,15 +561,11 @@ export function OcrScannerView({
                   <select
                     id="ocr-category"
                     value={category}
-                    onChange={(e) => setCategory(e.target.value as ExpenseCategory)}
+                    onChange={(e) => setCategory(e.target.value as Category)}
                     disabled={scanning}
                     className={fieldClass}
                   >
-                    {EXPENSE_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
+                    <CategoryOptions of="expense" />
                   </select>
                 </div>
               </div>

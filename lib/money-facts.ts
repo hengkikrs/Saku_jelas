@@ -53,6 +53,7 @@ export function collectFacts({ transactions, budgets, goals, wealth }: MoneyReco
   const about = (words: RegExp) => (t: TransactionItem) => words.test(`${t.title} ${t.notes}`);
   const aboutShop = (words: RegExp) => (t: TransactionItem) => words.test(`${t.title} ${t.merchant} ${t.notes}`);
 
+  // Kategori buatan pengguna tidak ikut dikirim ke AI: namanya bisa memuat hal pribadi
   const spending = EXPENSE_CATEGORIES.map((category) => ({ category, total: of((t) => t.category === category) }));
   const total = (...names: string[]) => spending.reduce((n, c) => (names.includes(c.category) ? n + c.total : n), 0);
   const lifestyle = total('Makanan & Minuman', 'Hiburan');
@@ -109,7 +110,7 @@ export function collectFacts({ transactions, budgets, goals, wealth }: MoneyReco
     fun: share(total('Hiburan'), expense),
     household: share(total('Tempat Tinggal', 'Tagihan & Utilitas', 'Pendidikan', 'Kesehatan'), expense),
     other: share(total('Lainnya'), expense),
-    categories: expenses.length ? spending.filter((c) => c.total > 0).length : null,
+    categories: expenses.length ? new Set(expenses.map((t) => t.category)).size : null,
     weekend: share(sum(daily.filter(isWeekend)), sum(daily)),
     late: share(expenses.filter((t) => hour(t) >= 21 || hour(t) < 4).length, expenses.length),
     swing,

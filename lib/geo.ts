@@ -1,4 +1,11 @@
-import { BLUEPRINT_LIMITS, ONLINE_REGION, type District, type TransactionItem, type TransactionType } from './types';
+import {
+  BLUEPRINT_LIMITS,
+  ONLINE_REGION,
+  type District,
+  type OwnCategory,
+  type TransactionItem,
+  type TransactionType,
+} from './types';
 
 export interface GeoPoint {
   lat: number;
@@ -7,11 +14,13 @@ export interface GeoPoint {
 
 /* ---------- Menyimpan titik GPS ----------
  * Aturan Firestore yang sudah terpasang menolak kolom baru pada transaksi, jadi
- * titik, wilayah, dan akunnya dititipkan di ujung kolom `location` lalu dipisahkan lagi saat dibaca.
+ * titik, wilayah, akun, dan kategori buatan pengguna dititipkan di ujung kolom `location` lalu dipisahkan
+ * lagi saat dibaca.
  */
 const GPS_TAG = /\s*\[gps:(-?\d{1,3}\.\d+),(-?\d{1,3}\.\d+)\]$/;
 const REGION_TAG = /\s*\[wil:([^\]]{1,40})\]$/;
 const ACCOUNT_TAG = /\s*\[akun:([a-zA-Z0-9_-]{1,24})\]$/;
+const CATEGORY_TAG = /\s*\[kat:(k[a-z0-9]{4,11})\]$/;
 export const REGION_MAX = 40;
 
 export function isValidPoint(lat: unknown, lng: unknown): boolean {
@@ -30,10 +39,12 @@ export function encodeLocation(
   lat?: number,
   lng?: number,
   region?: string,
-  accountId?: string
+  accountId?: string,
+  category?: OwnCategory
 ): string {
-  const text = location.replace(GPS_TAG, '').replace(REGION_TAG, '').replace(ACCOUNT_TAG, '').trim();
+  const text = [GPS_TAG, REGION_TAG, ACCOUNT_TAG, CATEGORY_TAG].reduce((t, tag) => t.replace(tag, ''), location).trim();
   const tags = [
+    category ? `[kat:${category}]` : '',
     accountId ? `[akun:${accountId}]` : '',
     region ? `[wil:${cleanRegion(region)}]` : '',
     isValidPoint(lat, lng) ? `[gps:${lat!.toFixed(5)},${lng!.toFixed(5)}]` : '',
@@ -46,7 +57,7 @@ export function encodeLocation(
 
 export function decodeLocation(
   raw: string
-): Pick<TransactionItem, 'location' | 'lat' | 'lng' | 'region' | 'accountId'> {
+): Pick<TransactionItem, 'location' | 'lat' | 'lng' | 'region' | 'accountId'> & { category?: OwnCategory } {
   let rest = raw;
   const take = (tag: RegExp) => {
     const found = tag.exec(rest);
@@ -56,12 +67,14 @@ export function decodeLocation(
   const gps = take(GPS_TAG);
   const region = take(REGION_TAG);
   const account = take(ACCOUNT_TAG);
+  const category = take(CATEGORY_TAG);
   const lat = Number(gps?.[1]);
   const lng = Number(gps?.[2]);
   return {
     location: rest,
     ...(region ? { region: region[1] } : {}),
     ...(account ? { accountId: account[1] } : {}),
+    ...(category ? { category: category[1] as OwnCategory } : {}),
     ...(gps && isValidPoint(lat, lng) ? { lat, lng } : {}),
   };
 }

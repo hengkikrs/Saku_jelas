@@ -32,8 +32,20 @@ export const ALL_CATEGORIES = [
   'Lainnya',
 ] as const;
 
-export type Category = (typeof ALL_CATEGORIES)[number];
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+/** Id kategori buatan pengguna; nama dan ikonnya ada di `WealthData.categories` */
+export type OwnCategory = `k${string}`;
+/** Nama kategori bawaan sekaligus id-nya: nama yang tampil bisa diubah pengguna, lihat `lib/categories.ts` */
+export type Category = (typeof ALL_CATEGORIES)[number] | OwnCategory;
+
+/** Ikon yang bisa dipilih untuk kategori, dari yang bawaan ke yang paling sering dibutuhkan. */
+export const CATEGORY_IKONS = [
+  'makan', 'belanja', 'transport', 'tagihan', 'sehat', 'hiburan', 'didik', 'rumah',
+  'kafe', 'mie', 'donat', 'baju', 'tas', 'gunting', 'dumbel', 'hati', 'kado', 'botol', 'paw', 'taman',
+  'mobil', 'bensin', 'kereta', 'pesawat', 'hotel', 'ombak', 'bioskop', 'kamera', 'ponsel', 'wifi', 'servis',
+  'kampus', 'bank', 'kartu', 'celeng', 'permata', 'investasi', 'gaji', 'kalender', 'lain',
+] as const;
+export type CategoryIkon = (typeof CATEGORY_IKONS)[number];
 
 export const PAYMENT_METHODS = [
   'QRIS',
@@ -99,7 +111,7 @@ export interface TransactionItem {
 export interface BudgetItem {
   id: string;
   ownerId: string;
-  category: ExpenseCategory;
+  category: Category;
   limitAmount: number;
   month: string; // YYYY-MM
 }
@@ -147,11 +159,23 @@ export interface TransferItem {
   notes: string;
 }
 
+/** Kategori buatan pengguna, atau kategori bawaan yang nama atau ikonnya diubah. */
+export interface CategoryItem {
+  id: Category;
+  name: string;
+  icon: CategoryIkon;
+  color: string;
+  /** Terisi bila sudah dihapus: catatannya tampil di kategori ini */
+  into?: Category;
+}
+
 export interface WealthData {
   /** Selalu berisi minimal satu akun; yang pertama adalah akun utama (`MAIN_ACCOUNT`) */
   accounts: AccountItem[];
   transfers: TransferItem[];
   items: WealthItem[];
+  /** Hanya yang berbeda dari bawaan; kosong selama pengguna belum mengubah kategori */
+  categories?: CategoryItem[];
 }
 
 export interface OcrLineItem {
@@ -203,6 +227,8 @@ export const BLUEPRINT_LIMITS = {
   goalNameMax: 80,
   accountNameMax: 40,
   accountNumberMax: 30,
+  categoryNameMax: 24,
+  categoryMax: 40,
   usernameMax: 80,
   amountMax: 100000000000,
 } as const;

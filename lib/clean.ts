@@ -1,12 +1,12 @@
 import { cleanRegion, isValidPoint } from './geo';
 import { getTodayDateStr } from './dates';
 import {
-  ALL_CATEGORIES,
   BLUEPRINT_LIMITS,
   DISTRICTS,
   INCOME_CATEGORIES,
   EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
+  type OwnCategory,
   type TransactionItem,
 } from './types';
 
@@ -27,12 +27,14 @@ export const cleanTime = (value: unknown): string =>
 const oneOf = <T extends string>(options: readonly T[], value: unknown, fallback: T): T =>
   options.includes(value as T) ? (value as T) : fallback;
 
+export const isOwnCategory = (value: unknown): value is OwnCategory =>
+  typeof value === 'string' && /^k[a-z0-9]{4,11}$/.test(value);
+
 export type TransactionInput = Omit<TransactionItem, 'id' | 'ownerId'>;
 
 /** Catatan yang pasti diterima aturan Firestore, dari form maupun berkas cadangan. */
 export function cleanTransaction(id: string, ownerId: string, raw: Partial<TransactionInput>): TransactionItem {
   const type = raw.type === 'income' ? 'income' : 'expense';
-  const known = oneOf(ALL_CATEGORIES, raw.category, 'Lainnya');
   const region = cleanRegion(raw.region ?? '');
   const account = typeof raw.accountId === 'string' && /^[a-zA-Z0-9_-]{1,24}$/.test(raw.accountId) ? raw.accountId : '';
   return {
@@ -43,7 +45,10 @@ export function cleanTransaction(id: string, ownerId: string, raw: Partial<Trans
     type,
     amount: Math.max(1, cleanAmount(raw.amount)),
     // Kategori pemasukan pada pengeluaran (atau sebaliknya) tidak akan muncul di laporan mana pun
-    category: oneOf<TransactionItem['category']>(type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES, known, 'Lainnya'),
+    category:
+      type === 'expense' && isOwnCategory(raw.category)
+        ? raw.category
+        : oneOf<TransactionItem['category']>(type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES, raw.category, 'Lainnya'),
     paymentMethod: oneOf(PAYMENT_METHODS, raw.paymentMethod, 'Tunai'),
     location: cleanText(raw.location, BLUEPRINT_LIMITS.locationMax),
     district: oneOf(DISTRICTS, raw.district, 'Lainnya'),

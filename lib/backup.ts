@@ -1,10 +1,12 @@
 import { MAIN_ACCOUNT, emptyWealth, readWealth, sortTransfers } from './accounts';
-import { cleanAmount, cleanDate, cleanText, cleanTransaction } from './clean';
+import { activeBudgets, categoryBook, mergeCategories, ownBudgetId } from './categories';
+import { cleanAmount, cleanDate, cleanText, cleanTransaction, isOwnCategory } from './clean';
 import { SEED_CASH } from './seed-data';
 import {
   BLUEPRINT_LIMITS,
   EXPENSE_CATEGORIES,
   type BudgetItem,
+  type Category,
   type GoalColor,
   type GoalItem,
   type TransactionItem,
@@ -83,10 +85,12 @@ export function readBackup(text: string, ownerId: string): Backup {
       .filter((t) => cleanAmount(t.amount) > 0 && cleanDate(t.date))
       .map((t) => cleanTransaction(t.id, ownerId, t as Partial<TransactionItem>)),
     budgets: rows(raw.budgets).flatMap((b) => {
-      const category = EXPENSE_CATEGORIES.find((c) => c === b.category);
+      const category = isOwnCategory(b.category) ? b.category : EXPENSE_CATEGORIES.find((c) => c === b.category);
       const limitAmount = cleanAmount(b.limitAmount);
       const month = typeof b.month === 'string' && /^\d{4}-\d{2}$/.test(b.month) ? b.month : null;
-      return category && month && limitAmount > 0 ? [{ id: b.id, ownerId, category, limitAmount, month }] : [];
+      return category && month && limitAmount > 0
+        ? [{ id: ownBudgetId(category, month) ?? b.id, ownerId, category, limitAmount, month }]
+        : [];
     }),
     goals: rows(raw.goals)
       .filter((g) => cleanAmount(g.targetAmount) > 0)
@@ -108,12 +112,20 @@ export function mergeData(current: UserData, extra: UserData): UserData {
   const add = <T extends { id: string }>(a: T[], b: T[]) => [...a, ...b.filter((x) => !a.some((y) => y.id === x.id))];
   const main = current.wealth.accounts[0];
   const untouched = main.opening === 0 && main.name === 'Cash' && !main.number && current.transactions.length === 0;
+  const { categories, translate } = mergeCategories({ ...current, categories: current.wealth.categories }, extra.wealth.categories);
+  const moved = <T extends { category: Category }>(items: T[]) => items.map((x) => ({ ...x, category: translate(x.category) }));
   const budgetKey = (b: BudgetItem) => `${b.category}|${b.month}`;
   const taken = new Set(current.budgets.map(budgetKey));
+  const theirs = activeBudgets(extra.budgets, categoryBook(extra.wealth.categories));
   return {
-    transactions: add(current.transactions, extra.transactions),
+    transactions: add(current.transactions, moved(extra.transactions)),
     // Satu kategori hanya boleh punya satu batas per bulan
-    budgets: add(current.budgets, extra.budgets.filter((b) => !taken.has(budgetKey(b)))),
+    budgets: add(
+      current.budgets,
+      moved(theirs)
+        .filter((b) => !taken.has(budgetKey(b)) && taken.add(budgetKey(b)))
+        .map((b) => ({ ...b, id: ownBudgetId(b.category, b.month) ?? b.id }))
+    ),
     goals: add(current.goals, extra.goals),
     wealth: {
       accounts: add(
@@ -122,6 +134,7 @@ export function mergeData(current: UserData, extra: UserData): UserData {
       ),
       transfers: sortTransfers(add(current.wealth.transfers, extra.wealth.transfers)),
       items: add(current.wealth.items, extra.wealth.items),
+      ...(categories.length ? { categories } : {}),
     },
   };
 }
@@ -147,6 +160,7 @@ export function withoutDemo(data: UserData): UserData {
         ),
       transfers,
       items: data.wealth.items.filter((i) => !['wealth-reksadana', 'wealth-motor', 'wealth-laptop'].includes(i.id)),
+      ...(data.wealth.categories ? { categories: data.wealth.categories } : {}),
     },
   };
 }

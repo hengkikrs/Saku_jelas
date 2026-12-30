@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, ChevronDown, ChevronUp, ClipboardCheck, Loader2 } from 'lucide-react';
 import { AiError, askAi, problemText } from '@/lib/ask-ai';
 import { formatDateId, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import { withCurrentNames } from '@/lib/categories';
 import { computeAdvice, loadAdvice, readAdvice, storeAdvice, type Advice, type SavedAdvice } from '@/lib/money-advice';
 import { collectFacts } from '@/lib/money-facts';
 import {
@@ -65,7 +66,7 @@ export function MoneyType() {
 }
 
 function Assessment({ uid }: { uid: string | null }) {
-  const { transactions, budgets, goals, wealth } = useStore();
+  const { transactions, budgets, goals, wealth, categories } = useStore();
   const today = getTodayDateStr();
   const facts = useMemo(
     () => collectFacts({ transactions, budgets, goals, wealth }, today),
@@ -181,7 +182,7 @@ function Assessment({ uid }: { uid: string | null }) {
               </div>
               <Mascot pose={POSE[type.id]} className="h-28 shrink-0 sm:h-40" />
             </div>
-            <p className="max-w-prose text-[15px] leading-relaxed text-ink">{advice.reason}</p>
+            <p className="max-w-prose text-[15px] leading-relaxed text-ink">{withCurrentNames(advice.reason, categories)}</p>
             {advice.second && (
               <p className="text-sm text-ink-2">
                 Juga terlihat seperti <span className="font-bold text-ink">{moneyType(advice.second).name}</span>.
@@ -214,8 +215,8 @@ function Assessment({ uid }: { uid: string | null }) {
                     <TintIcon color="#90b799" icon="celeng" />
                   )}
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <h3 className="text-base leading-snug font-semibold text-ink">{tip.title}</h3>
-                    <p className="text-sm leading-relaxed text-ink-2">{tip.detail}</p>
+                    <h3 className="text-base leading-snug font-semibold text-ink">{withCurrentNames(tip.title, categories)}</h3>
+                    <p className="text-sm leading-relaxed text-ink-2">{withCurrentNames(tip.detail, categories)}</p>
                     {tip.saving > 0 && (
                       <Pill tone="in" className="text-sm">
                         Hemat sekitar {formatRupiah(tip.saving)} per bulan

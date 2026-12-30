@@ -1,4 +1,5 @@
 import { accountBalances, overdraftOf } from './accounts';
+import { categoryBook } from './categories';
 import {
   computeBudgetOverview,
   computeCategoryBreakdown,
@@ -120,21 +121,22 @@ export function readCondition(
   }
 
   /* Anggaran bulan ini */
+  const categories = categoryBook(wealth.categories);
   const month = getMonthKey(today);
   const { statuses } = computeBudgetOverview(budgets, past, month);
   const over = statuses.filter((s) => s.status === 'exceeded');
   const near = statuses.filter((s) => s.status === 'warning');
   if (over.length > 0) {
     const total = over.reduce((sum, s) => sum - s.remaining, 0);
-    add('anggaran', 'warn', 'budgets', `Anggaran ${names(over.map((s) => s.budget.category))} bulan ini lewat ${formatRupiah(total)}.`);
+    add('anggaran', 'warn', 'budgets', `Anggaran ${names(over.map((s) => categories.name(s.budget.category)))} bulan ini lewat ${formatRupiah(total)}.`);
   } else if (near.length > 0) {
     const left = near.reduce((sum, s) => sum + s.remaining, 0);
-    add('anggaran', 'ok', 'budgets', `Anggaran ${names(near.map((s) => s.budget.category))} ${left > 0 ? `hampir habis, tinggal ${formatRupiah(left)}` : 'sudah terpakai semua'}.`);
+    add('anggaran', 'ok', 'budgets', `Anggaran ${names(near.map((s) => categories.name(s.budget.category)))} ${left > 0 ? `hampir habis, tinggal ${formatRupiah(left)}` : 'sudah terpakai semua'}.`);
   } else if (statuses.length > 0) {
     add('anggaran', 'good', 'budgets', `Semua anggaran bulan ini masih aman (${statuses.length} kategori).`);
   } else {
     const top = computeCategoryBreakdown(recent)[0];
-    if (top) add('anggaran', 'ok', 'budgets', `Belum ada batas anggaran. Mulai dari ${top.category}, pos terbesar Anda.`);
+    if (top) add('anggaran', 'ok', 'budgets', `Belum ada batas anggaran. Mulai dari ${categories.name(top.category)}, pos terbesar Anda.`);
   }
 
   /* Belanja bulan ini dibanding bulan lalu sampai tanggal yang sama */

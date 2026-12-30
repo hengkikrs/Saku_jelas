@@ -1,3 +1,4 @@
+import { readCategories } from './categories';
 import { cleanAmount, cleanDate, cleanText, cleanTime } from './clean';
 import {
   BLUEPRINT_LIMITS,
@@ -106,7 +107,8 @@ export function readWealth(raw: unknown): WealthData | null {
       values,
     });
   }
-  return { accounts: ordered, transfers: sortTransfers(transfers), items };
+  const categories = readCategories(data.categories);
+  return { accounts: ordered, transfers: sortTransfers(transfers), items, ...(categories.length ? { categories } : {}) };
 }
 
 export const sortTransfers = (transfers: TransferItem[]) =>

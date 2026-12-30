@@ -4,20 +4,15 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { formatRupiah } from '@/lib/finance-utils';
 import { computeMapPlaces, computeMapZones } from '@/lib/geo';
-import { ALL_CATEGORIES, EXPENSE_CATEGORIES, INCOME_CATEGORIES, type TransactionItem } from '@/lib/types';
+import type { TransactionItem } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import type { FlowFilter } from './HeatmapView';
 import { Ikon, TitleIkon } from './Ikon';
 import { lazyPart } from './lazy';
 import { Mascot } from './Mascot';
 import type { SpendingMapHandle, SpendingMapMode } from './SpendingMap';
-import { Card, Segmented, btnSecondary, fieldClass } from './ui';
-
-const CATEGORIES: Record<FlowFilter, readonly string[]> = {
-  all: ALL_CATEGORIES,
-  income: INCOME_CATEGORIES,
-  expense: EXPENSE_CATEGORIES,
-};
+import { Card, CategoryOptions, Segmented, btnSecondary, fieldClass } from './ui';
+import { useStore } from './StoreProvider';
 
 const mapNote = 'flex h-full items-center justify-center bg-sunken text-sm text-ink-3';
 const SpendingMap = lazyPart(() => import('./SpendingMap'), {
@@ -42,9 +37,10 @@ interface MapPanelProps {
 
 export function MapPanel({ transactions, flow, selectedKey, onSelect, onAddNew }: MapPanelProps) {
   const mapRef = useRef<SpendingMapHandle>(null);
+  const { categories } = useStore();
   const [layer, setLayer] = useState<SpendingMapMode>('heat');
   const [categoryChoice, setCategory] = useState('');
-  const category = CATEGORIES[flow].includes(categoryChoice) ? categoryChoice : '';
+  const category = categories[flow].find((c) => c === categoryChoice);
 
   const { places, unmapped, zones, hottest, totals, visits, priciest } = useMemo(() => {
     const mapped = computeMapPlaces(category ? transactions.filter((t) => t.category === category) : transactions);
@@ -87,7 +83,7 @@ export function MapPanel({ transactions, flow, selectedKey, onSelect, onAddNew }
         <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-1">
           <select
             aria-label="Kategori di peta"
-            value={category}
+            value={category ?? ''}
             onChange={(e) => {
               setCategory(e.target.value);
               onSelect(null);
@@ -95,11 +91,7 @@ export function MapPanel({ transactions, flow, selectedKey, onSelect, onAddNew }
             className={`${fieldClass} font-display`}
           >
             <option value="">Semua kategori</option>
-            {CATEGORIES[flow].map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
+            <CategoryOptions of={flow} />
           </select>
           <Segmented
             label="Tampilan peta"

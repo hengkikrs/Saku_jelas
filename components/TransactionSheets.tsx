@@ -11,7 +11,7 @@ import { Ikon } from './Ikon';
 import { ItemsTable } from './ItemsEditor';
 import { TransactionPhoto } from './Photo';
 import { Sheet } from './Sheet';
-import { useAccountName } from './StoreProvider';
+import { useAccountName, useStore } from './StoreProvider';
 import { TransactionRow } from './TransactionRow';
 import { CategoryIcon, IconButton, Pill, SignedAmount, btnPrimary, btnQuiet, linkButton } from './ui';
 
@@ -28,6 +28,7 @@ export function TransactionDetail({
   onEdit: (tx: TransactionItem) => void;
   onDelete: (id: string) => void;
 }) {
+  const { categories } = useStore();
   const region = regionOf(tx);
   const items = readItems(tx.itemsSummary);
   const account = useAccountName()(tx);
@@ -35,7 +36,7 @@ export function TransactionDetail({
   const details: [string, React.ReactNode][] = [
     ['Keterangan', tx.title],
     ['Waktu', `${formatDateId(tx.date, 'long')}, ${tx.time}`],
-    ['Kategori', tx.category],
+    ['Kategori', categories.name(tx.category)],
     ['Metode bayar', tx.paymentMethod],
     ...(account ? ([['Akun', account]] as [string, string][]) : []),
     ['Wilayah', region],

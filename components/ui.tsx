@@ -5,7 +5,8 @@ import { formatRupiah } from '@/lib/finance-utils';
 import { ACCOUNT_KINDS } from '@/lib/accounts';
 import type { AccountKind, Category, TransactionItem, TransactionType } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { Ikon, categoryStyle, type IkonName } from './Ikon';
+import { Ikon, type IkonName } from './Ikon';
+import { useStore } from './StoreProvider';
 
 /* ---------- Kelas bersama ---------- */
 
@@ -29,7 +30,18 @@ export const labelClass = 'mb-1.5 block text-sm font-bold text-ink-2';
 /* ---------- Kategori ---------- */
 
 export function CategoryIcon({ category, className }: { category: Category; className?: string }) {
-  return <TintIcon {...categoryStyle(category)} className={className} />;
+  const { color, icon } = useStore().categories.style(category);
+  return <TintIcon color={color} icon={icon} className={className} />;
+}
+
+/** Isi pilihan kategori di form dan saringan. */
+export function CategoryOptions({ of }: { of: 'all' | TransactionType }) {
+  const { categories } = useStore();
+  return categories[of].map((c) => (
+    <option key={c} value={c}>
+      {categories.name(c)}
+    </option>
+  ));
 }
 
 export function AccountIcon({ kind, className }: { kind: AccountKind; className?: string }) {

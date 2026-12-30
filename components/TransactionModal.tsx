@@ -5,8 +5,6 @@ import { ArrowDownUp, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BLUEPRINT_LIMITS,
-  EXPENSE_CATEGORIES,
-  INCOME_CATEGORIES,
   PAYMENT_METHODS,
   type Category,
   type PaymentMethod,
@@ -23,7 +21,7 @@ import { PhotoField } from './Photo';
 import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
 import { ConfirmSheet, hasOpenSheet } from './Sheet';
 import { useStore, type PhotoChange, type TransferInput } from './StoreProvider';
-import { IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
+import { CategoryOptions, IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
 
 /** Isian awal untuk transfer baru */
 export interface TransferDraft {
@@ -61,7 +59,8 @@ function TransactionModalInner({
   onSaveTransfer,
   onAddAccount,
 }: Omit<TransactionModalProps, 'open'>) {
-  const { accounts } = useStore().wealth;
+  const { wealth, categories } = useStore();
+  const { accounts } = wealth;
   const editingTransfer = transfer && 'id' in transfer ? transfer : null;
   const past = editing ?? editingTransfer;
   // Yang diubah tidak bisa berganti menjadi transfer, dan sebaliknya
@@ -77,7 +76,7 @@ function TransactionModalInner({
   const [merchant, setMerchant] = useState(editing?.merchant ?? '');
   const [amount, setAmount] = useState(String(past?.amount ?? transfer?.amount ?? ''));
   const [category, setCategory] = useState<Category>(
-    editing?.category ?? 'Makanan & Minuman'
+    editing?.category ?? categories.resolve('Makanan & Minuman')
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     editing?.paymentMethod ?? ACCOUNT_KINDS[accounts[0].kind].method
@@ -98,18 +97,12 @@ function TransactionModalInner({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-
   const handleTypeChange = (next: TransactionType | 'transfer') => {
     setError(null);
     setIsTransfer(next === 'transfer');
     if (next === 'transfer') return;
     setType(next);
-    const allowed: readonly string[] =
-      next === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-    if (!allowed.includes(category)) {
-      setCategory(next === 'income' ? 'Gaji & Usaha' : 'Makanan & Minuman');
-    }
+    if (!categories[next].includes(category)) setCategory(categories[next][0]);
   };
 
   const handleAccountChange = (id: string) => {
@@ -373,11 +366,7 @@ function TransactionModalInner({
                     onChange={(e) => setCategory(e.target.value as Category)}
                     className={fieldClass}
                   >
-                    {categories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
+                    <CategoryOptions of={type} />
                   </select>
                 </div>
                 <div>

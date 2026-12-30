@@ -3,24 +3,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatRupiah } from '@/lib/finance-utils';
 import { FLOW_NODE_WIDTH, computeMoneyFlow, type FlowNode } from '@/lib/insights';
+import type { CategoryBook } from '@/lib/categories';
 import type { TransactionItem } from '@/lib/types';
 import { useCapy } from '@/lib/capy';
-import { TitleIkon, categoryStyle, ikonSrc, type IkonName } from './Ikon';
+import { TitleIkon, ikonSrc, type IkonName } from './Ikon';
+import { useStore } from './StoreProvider';
 import { Card, SectionHeading } from './ui';
 
-function nodeColor(node: FlowNode): string {
+function nodeColor(node: FlowNode, categories: CategoryBook): string {
   if (node.kind === 'hub') return 'var(--brand)';
   if (node.kind === 'saved') return '#e0a031';
   if (node.kind === 'reserve') return '#a99bb8';
   // Semua sumber pemasukan hijau supaya tidak tertukar dengan kategori belanja
   if (node.kind === 'income') return '#5b9c74';
-  return node.category ? categoryStyle(node.category).color : 'var(--edge)';
+  return node.category ? categories.style(node.category).color : 'var(--edge)';
 }
 
-function nodeIcon(node: FlowNode): IkonName | null {
+function nodeIcon(node: FlowNode, categories: CategoryBook): IkonName | null {
   if (node.kind === 'saved') return 'celeng';
   if (node.kind === 'reserve') return 'dompet';
-  return node.category ? categoryStyle(node.category).icon : null;
+  return node.category ? categories.style(node.category).icon : null;
 }
 
 const ICON = 26;
@@ -29,6 +31,7 @@ const ICON = 26;
 export function MoneySankey({ transactions }: { transactions: TransactionItem[] }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const capy = useCapy() ?? 'l';
+  const { categories } = useStore();
   const [width, setWidth] = useState(0);
   const [active, setActive] = useState<string | null>(null);
 
@@ -45,6 +48,7 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
   const focus = active ? byId.get(active) : undefined;
   const narrow = width < 560;
   const hub = byId.get('hub');
+  const labelOf = (node: FlowNode) => (node.category ? categories.name(node.category) : node.label);
   const percent = (value: number) => Math.round((value / flow.total) * 100);
 
   return (
@@ -72,7 +76,7 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
                 <path
                   key={link.id}
                   d={link.path}
-                  fill={nodeColor(node)}
+                  fill={nodeColor(node, categories)}
                   fillOpacity={active ? (on ? 0.72 : 0.16) : 0.42}
                   className="transition-[fill-opacity] duration-150"
                   onMouseEnter={() => setActive(link.nodeId)}
@@ -85,16 +89,18 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
               const isHub = node.kind === 'hub';
               const cy = node.y + node.height / 2;
               const textX = right ? node.x - 8 : FLOW_NODE_WIDTH + 8;
-              const icon = nodeIcon(node);
+              const icon = nodeIcon(node, categories);
               const labelX = textX + (icon ? (right ? -1 : 1) * (ICON + 5) : 0);
-              const label = narrow && node.label.length > 15 ? `${node.label.split(' ')[0]}` : node.label;
+              const name = labelOf(node);
+              const short = name.split(' ')[0];
+              const label = narrow && name.length > 15 ? (short.length > 14 ? `${short.slice(0, 13)}…` : short) : name;
               return (
                 <g
                   key={node.id}
                   {...(!isHub && {
                     role: 'button',
                     tabIndex: 0,
-                    'aria-label': `${node.label}, ${formatRupiah(node.value)}, ${percent(node.value)} persen`,
+                    'aria-label': `${name}, ${formatRupiah(node.value)}, ${percent(node.value)} persen`,
                     onMouseEnter: () => setActive(node.id),
                     onFocus: () => setActive(node.id),
                     onBlur: () => setActive(null),
@@ -108,7 +114,7 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
                     width={FLOW_NODE_WIDTH}
                     height={node.height}
                     rx={Math.min(4, node.height / 2)}
-                    fill={nodeColor(node)}
+                    fill={nodeColor(node, categories)}
                     stroke={active === node.id ? 'var(--ink)' : 'var(--donut-line)'}
                     strokeWidth={active === node.id ? 2.5 : 1.5}
                   />

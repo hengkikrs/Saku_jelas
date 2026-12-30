@@ -21,6 +21,7 @@ import { Ikon, TitleIkon } from './Ikon';
 import { MoneySankey } from './MoneySankey';
 import { MoneyType } from './MoneyType';
 import { NetWorth } from './NetWorth';
+import { useStore } from './StoreProvider';
 import { Card, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSecondary } from './ui';
 
 interface ReportsViewProps {
@@ -50,6 +51,7 @@ export function ReportsView({
   onOpenDay,
   onManageAccounts,
 }: ReportsViewProps) {
+  const { categories: book } = useStore();
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const trend = useMemo(
     () => computeMonthlyTrend(untilToday(allTransactions)),
@@ -65,7 +67,7 @@ export function ReportsView({
   );
 
   const handleExportCsv = () =>
-    downloadText('cuanchill-laporan', 'csv', buildTransactionsCsv(transactions, wealth.accounts, transfers));
+    downloadText('cuanchill-laporan', 'csv', buildTransactionsCsv(transactions, wealth.accounts, transfers, book.name));
 
   const totals = [
     { label: 'Masuk', icon: 'gaji' as const, value: formatRupiah(summary.totalIncome), tone: 'in' as const },

@@ -14,9 +14,11 @@ import {
 } from '@/lib/finance-utils';
 import { regionOf } from '@/lib/geo';
 import { computeFlowWeeks } from '@/lib/insights';
+import type { CategoryBook } from '@/lib/categories';
 import type { Category, TransactionItem, TransactionType } from '@/lib/types';
 import { FlowWeeks, compactRupiah, frozenColumn } from './FlowCells';
-import { Ikon, TitleIkon, categoryStyle, type IkonName } from './Ikon';
+import { Ikon, TitleIkon, type IkonName } from './Ikon';
+import { useStore } from './StoreProvider';
 import { MapPanel, type MapSelection } from './MapPanel';
 import { TransactionRow } from './TransactionRow';
 import { Card, HeatLegend, SectionHeading, Segmented, btnSecondary, heatClass } from './ui';
@@ -98,14 +100,14 @@ function matches(t: TransactionItem, s: Selection): boolean {
   }
 }
 
-function describe(s: Selection): string {
+function describe(s: Selection, categories: CategoryBook): string {
   switch (s.kind) {
     case 'spot':
       return s.spot.label;
     case 'time':
       return `${DAY_LABELS[s.dayIndex]} jam ${HOUR_BLOCKS[s.blockIndex].label}`;
     case 'cell':
-      return `${s.category}, ${s.region}`;
+      return `${categories.name(s.category)}, ${s.region}`;
     case 'merchant':
       return s.merchant;
   }
@@ -119,6 +121,7 @@ export function HeatmapView({
   onEdit,
   onAddNew,
 }: HeatmapViewProps) {
+  const { categories } = useStore();
   const [mode, setMode] = useState<HeatmapMode>('location');
   const [flow, setFlow] = useState<FlowFilter>('all');
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -339,8 +342,8 @@ export function HeatmapView({
                         <tr key={`${row.type}-${row.category}`}>
                           <th scope="row" className={`${frozenColumn} text-left font-semibold text-ink`}>
                             <span className="flex w-28 items-center gap-1.5 sm:w-auto sm:whitespace-nowrap">
-                              <Ikon name={categoryStyle(row.category).icon} />
-                              {row.category}
+                              <Ikon name={categories.style(row.category).icon} />
+                              {categories.name(row.category)}
                             </span>
                           </th>
                           {row.cells.map((cell) => {
@@ -354,7 +357,7 @@ export function HeatmapView({
                                 <button
                                   type="button"
                                   aria-pressed={active}
-                                  aria-label={`${row.category} di ${cell.region}, ${row.type === 'income' ? 'masuk' : 'keluar'} ${formatRupiah(cell.amount)}`}
+                                  aria-label={`${categories.name(row.category)} di ${cell.region}, ${row.type === 'income' ? 'masuk' : 'keluar'} ${formatRupiah(cell.amount)}`}
                                   onClick={() =>
                                     setSelection(
                                       active
@@ -441,7 +444,7 @@ export function HeatmapView({
 
       <Card className="overflow-hidden p-0 sm:p-0">
         <SectionHeading
-          title={selection ? describe(selection) : `Semua ${FLOW_WORD[flow]} periode ini`}
+          title={selection ? describe(selection, categories) : `Semua ${FLOW_WORD[flow]} periode ini`}
           description={
             <span className="tabular-nums">
               {listed.length} transaksi

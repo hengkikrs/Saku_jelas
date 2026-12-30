@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Trash2, Undo2, X } from 'lucide-react';
 import {
   computeBudgetOverview,
   digitsOnly,
@@ -11,17 +11,13 @@ import {
   groupDigits,
   untilToday,
 } from '@/lib/finance-utils';
-import {
-  EXPENSE_CATEGORIES,
-  type BudgetItem,
-  type ExpenseCategory,
-  type GoalColor,
-  type GoalItem,
-  type TransactionItem,
-} from '@/lib/types';
-import { TitleIkon } from './Ikon';
+import { FALLBACK } from '@/lib/categories';
+import type { BudgetItem, Category, GoalColor, GoalItem, TransactionItem } from '@/lib/types';
+import { CategorySheet, RemoveCategorySheet } from './CategorySheet';
+import { Ikon, TitleIkon } from './Ikon';
 import { PiggyBank } from './Mascot';
 import { askRemoval } from './Sheet';
+import { useStore } from './StoreProvider';
 import {
   Card,
   CategoryIcon,
@@ -41,8 +37,7 @@ interface BudgetsViewProps {
   budgets: BudgetItem[];
   goals: GoalItem[];
   transactions: TransactionItem[];
-  onUpsertBudget: (category: ExpenseCategory, limitAmount: number, month?: string) => Promise<void>;
-  onDeleteBudget: (category: ExpenseCategory) => Promise<void>;
+  onToast: (message: string) => void;
   onAddGoal: (input: {
     name: string;
     targetAmount: number;
@@ -66,12 +61,12 @@ export function BudgetsView({
   budgets,
   goals,
   transactions,
-  onUpsertBudget,
-  onDeleteBudget,
+  onToast,
   onAddGoal,
   onUpdateGoalAmount,
   onDeleteGoal,
 }: BudgetsViewProps) {
+  const { categories, upsertBudget, deleteBudget, saveCategory, deleteCategory, restoreCategory } = useStore();
   const monthKey = getCurrentMonthKey();
   const { statuses, unbudgeted, totalLimit, totalSpent, remaining: totalRemaining } = useMemo(
     () => computeBudgetOverview(budgets, untilToday(transactions), monthKey),
@@ -80,12 +75,54 @@ export function BudgetsView({
   const outside = unbudgeted.reduce((sum, u) => sum + u.spent, 0);
   const totalPct = totalLimit > 0 ? Math.round((totalSpent / totalLimit) * 100) : 0;
 
-  // Budget form state
-  const [showBudgetForm, setShowBudgetForm] = useState(false);
-  const [bCat, setBCat] = useState<ExpenseCategory>('Makanan & Minuman');
-  const [bLimit, setBLimit] = useState('1500000');
-  const [editingBudgetId, setEditingBudgetId] = useState<string | null>(null);
-  const [editBudgetVal, setEditBudgetVal] = useState('');
+  const limitOf = (category?: Category) => statuses.find((s) => s.budget.category === category)?.budget.limitAmount ?? 0;
+  const spentIn = new Map(unbudgeted.map((u) => [u.category, u.spent]));
+  /** Kategori tanpa batas, yang sudah terpakai bulan ini lebih dulu */
+  const open = categories.expense
+    .filter((c) => !statuses.some((s) => s.budget.category === c))
+    .map((category) => ({ category, spent: spentIn.get(category) ?? 0 }))
+    .sort((a, b) => b.spent - a.spent);
+  const [editing, setEditing] = useState<{ category?: Category; focus: 'name' | 'limit' } | null>(null);
+  const [removing, setRemoving] = useState<Category | null>(null);
+
+  const attempt = async (job: Promise<void>, done: string) => {
+    try {
+      await job;
+      onToast(done);
+    } catch {
+      onToast('Belum berhasil. Periksa koneksi internet, lalu coba lagi.');
+    }
+  };
+  const removeLimit = (category: Category) =>
+    void attempt(deleteBudget(category), `Batas ${categories.name(category)} dihapus.`);
+
+  const actions = (category: Category, limited: boolean) => {
+    const name = categories.name(category);
+    const fixed = category === FALLBACK;
+    if (fixed && !limited) return null;
+    return (
+      <div className="-mr-1.5 flex self-start max-[359px]:*:w-8 sm:-mr-2">
+        <IconButton aria-label={`Ubah ${name}`} onClick={() => setEditing({ category, focus: fixed ? 'limit' : 'name' })}>
+          <Pencil className="h-4 w-4" />
+        </IconButton>
+        <IconButton
+          tone="danger"
+          aria-label={fixed ? `Hapus batas ${name}` : `Hapus ${name}`}
+          onClick={() =>
+            fixed
+              ? askRemoval({
+                  title: `Hapus batas ${name}?`,
+                  body: 'Hanya batasnya yang dihapus. Kategori dan catatan pengeluarannya tetap ada.',
+                  run: () => removeLimit(category),
+                })
+              : setRemoving(category)
+          }
+        >
+          <Trash2 className="h-4 w-4" />
+        </IconButton>
+      </div>
+    );
+  };
 
   // Goal form state
   const [showGoalForm, setShowGoalForm] = useState(false);
@@ -96,14 +133,6 @@ export function BudgetsView({
   const [gColor, setGColor] = useState<GoalColor>('teal');
   const [depositId, setDepositId] = useState<string | null>(null);
   const [depositVal, setDepositVal] = useState('');
-
-  const handleSaveBudget = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const val = Number(bLimit.replace(/[^\d]/g, ''));
-    if (!Number.isFinite(val) || val <= 0) return;
-    await onUpsertBudget(bCat, val, monthKey);
-    setShowBudgetForm(false);
-  };
 
   const handleSaveGoal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,203 +190,82 @@ export function BudgetsView({
         </p>
       </Card>
 
-      {/* Budgets List */}
+      {/* Kategori dan batasnya */}
       <Card className="space-y-5">
         <SectionHeading
-          title={<>Batas per kategori<TitleIkon name="target" /></>}
+          title={<>Kategori dan batasnya<TitleIkon name="target" /></>}
           description="Batasnya berlaku terus tiap bulan sampai Anda ubah."
           action={
-            <button
-              type="button"
-              aria-expanded={showBudgetForm}
-              onClick={() => setShowBudgetForm((v) => !v)}
-              className={btnPrimary}
-            >
-              <Plus className="h-4 w-4" />
-              Atur anggaran
+            <button type="button" onClick={() => setEditing({ focus: 'name' })} className={btnPrimary}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Tambah kategori
             </button>
           }
         />
 
-        {showBudgetForm && (
-          <form
-            onSubmit={handleSaveBudget}
-            className="p-4 rounded-xl bg-sunken grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
-          >
-            <div>
-              <label
-                htmlFor="budget-cat"
-                className={labelClass}
-              >
-                Kategori
-              </label>
-              <select
-                id="budget-cat"
-                value={bCat}
-                onChange={(e) => setBCat(e.target.value as ExpenseCategory)}
-                className={fieldClass}
-              >
-                {EXPENSE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label
-                htmlFor="budget-limit"
-                className={labelClass}
-              >
-                Batas per bulan (Rp)
-              </label>
-              <input
-                id="budget-limit"
-                type="text"
-                inputMode="numeric"
-                value={groupDigits(bLimit)}
-                onChange={(e) => setBLimit(digitsOnly(e.target.value))}
-                className={`${fieldClass} tabular-nums`}
-                required
-              />
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="submit"
-                className={btnPrimary}
-              >
-                Simpan
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowBudgetForm(false)}
-                className={btnQuiet}
-              >
-                Batal
-              </button>
-            </div>
-          </form>
-        )}
-
-        {statuses.length === 0 && unbudgeted.length === 0 ? (
-          <p className="text-sm text-ink-3 py-8 text-center">
-            Belum ada anggaran bulanan. Klik &ldquo;Atur anggaran&rdquo; untuk memulai.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {statuses.map(({ budget, spent, remaining, percentage, status }) => {
-              const isEditing = editingBudgetId === budget.id;
-
-              return (
-                <div key={budget.id} className="space-y-3 rounded-xl border-2 border-line-strong bg-sunken/60 p-4">
-                  <div className="flex items-center gap-3">
-                    <CategoryIcon category={budget.category} />
-                    <div className="min-w-0 flex-1">
-                      <h3 className="truncate text-base font-medium text-ink">{budget.category}</h3>
-                      <p className={`text-sm font-semibold tabular-nums ${TONE_TEXT[status]}`}>
-                        {remaining >= 0
-                          ? `Sisa ${formatRupiah(remaining, true)}`
-                          : `Lewat ${formatRupiah(Math.abs(remaining), true)}`}
-                      </p>
-                    </div>
-                    <div className="-mr-2 flex self-start">
-                      <IconButton
-                        aria-label={`Ubah batas ${budget.category}`}
-                        onClick={() => {
-                          setEditingBudgetId(budget.id);
-                          setEditBudgetVal(String(budget.limitAmount));
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </IconButton>
-                      <IconButton
-                        tone="danger"
-                        aria-label={`Hapus anggaran ${budget.category}`}
-                        onClick={() =>
-                          askRemoval({
-                            title: `Hapus batas ${budget.category}?`,
-                            body: 'Hanya batasnya yang dihapus. Catatan pengeluarannya tetap ada.',
-                            run: () => void onDeleteBudget(budget.category),
-                          })
-                        }
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </IconButton>
-                    </div>
-                  </div>
-
-                  <ProgressBar
-                    value={percentage}
-                    tone={status}
-                    label={`Anggaran ${budget.category} terpakai`}
-                  />
-
-                  {isEditing ? (
-                    <form
-                      className="flex items-center gap-2 pt-1"
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        const n = Number(editBudgetVal);
-                        if (n > 0) await onUpsertBudget(budget.category, n, monthKey);
-                        setEditingBudgetId(null);
-                      }}
-                    >
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        autoFocus
-                        value={groupDigits(editBudgetVal)}
-                        aria-label={`Batas baru untuk ${budget.category}`}
-                        onChange={(e) =>
-                          setEditBudgetVal(digitsOnly(e.target.value))
-                        }
-                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
-                      />
-                      <button
-                        type="submit"
-                        aria-label="Simpan batas baru"
-                        className="p-2.5 rounded-xl border-2 border-cta-edge bg-cta text-on-tint hover:bg-cta-strong"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingBudgetId(null)}
-                        aria-label="Batal ubah batas"
-                        className="p-2.5 rounded-xl border-2 border-line-strong text-ink-2 hover:bg-sunken-strong"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </form>
-                  ) : (
-                    <p className="text-xs text-ink-3 tabular-nums">
-                      {formatRupiah(spent)} dari {formatRupiah(budget.limitAmount)} ({percentage}%)
+        <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2">
+          {statuses.map(({ budget, spent, remaining, percentage, status }) => {
+            const name = categories.name(budget.category);
+            return (
+              <div key={budget.id} className="space-y-3 rounded-xl border-2 border-line-strong bg-sunken/60 p-3 sm:p-4">
+                <div className="flex items-center gap-2.5 sm:gap-3">
+                  <CategoryIcon category={budget.category} />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-base leading-snug font-medium break-words text-ink">{name}</h3>
+                    <p className={`text-sm font-semibold tabular-nums ${TONE_TEXT[status]}`}>
+                      {remaining >= 0
+                        ? `Sisa ${formatRupiah(remaining, true)}`
+                        : `Lewat ${formatRupiah(Math.abs(remaining), true)}`}
                     </p>
-                  )}
+                  </div>
+                  {actions(budget.category, true)}
                 </div>
-              );
-            })}
-            {unbudgeted.map(({ category, spent }) => (
-              <div key={category} className="flex items-center gap-3 rounded-xl border-2 border-dashed border-line-strong p-4">
-                <CategoryIcon category={category} />
-                <div className="min-w-0 flex-1">
-                  <h3 className="truncate text-base font-medium text-ink">{category}</h3>
-                  <p className="text-sm text-ink-2 tabular-nums">Terpakai {formatRupiah(spent)}</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBCat(category);
-                      setBLimit('');
-                      setShowBudgetForm(true);
-                      requestAnimationFrame(() => document.getElementById('budget-limit')?.focus());
-                    }}
-                    className={linkButton}
-                  >
-                    Pasang batas
-                    <span className="sr-only">{category}</span>
-                  </button>
-                </div>
+                <ProgressBar value={percentage} tone={status} label={`Anggaran ${name} terpakai`} />
+                <p className="text-xs text-ink-3 tabular-nums">
+                  {formatRupiah(spent)} dari {formatRupiah(budget.limitAmount)} ({percentage}%)
+                </p>
               </div>
+            );
+          })}
+          {open.map(({ category, spent }) => (
+            <div
+              key={category}
+              className="flex items-center gap-2.5 rounded-xl border-2 border-dashed border-line-strong p-3 sm:gap-3 sm:px-4"
+            >
+              <CategoryIcon category={category} />
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base leading-snug font-medium break-words text-ink">{categories.name(category)}</h3>
+                <p className="flex flex-wrap items-center gap-x-3 text-sm text-ink-2 tabular-nums">
+                  {spent > 0 && <span>Terpakai {formatRupiah(spent)}</span>}
+                  <button type="button" onClick={() => setEditing({ category, focus: 'limit' })} className={linkButton}>
+                    Pasang batas
+                    <span className="sr-only">{categories.name(category)}</span>
+                  </button>
+                </p>
+              </div>
+              {actions(category, false)}
+            </div>
+          ))}
+        </div>
+
+        {categories.removed.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4 text-sm text-ink-2">
+            <span>Kategori bawaan yang dihapus:</span>
+            {categories.removed.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                aria-label={`Kembalikan ${c.name}`}
+                onClick={() => {
+                  restoreCategory(c.id);
+                  onToast(`Kategori ${c.name} kembali beserta catatan lamanya.`);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border-2 border-line-strong px-2.5 py-0.5 text-ink hover:bg-sunken"
+              >
+                <Ikon name={c.icon} className="h-5 w-5" />
+                {c.name}
+                <Undo2 className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" />
+              </button>
             ))}
           </div>
         )}
@@ -579,6 +487,36 @@ export function BudgetsView({
           </div>
         )}
       </Card>
+
+      {editing && (
+        <CategorySheet
+          category={editing.category}
+          focus={editing.focus}
+          limit={limitOf(editing.category)}
+          onSave={async (id, input, limit) => {
+            const old = limitOf(id);
+            if (limit > 0 && limit !== old) await upsertBudget(id, limit, monthKey);
+            if (limit === 0 && old > 0) await deleteBudget(id);
+            if (input) saveCategory(id, input);
+            onToast(editing.category ? 'Perubahan kategori disimpan.' : `Kategori ${input?.name} ditambahkan.`);
+          }}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {removing && (
+        <RemoveCategorySheet
+          category={removing}
+          count={transactions.filter((t) => t.category === removing).length}
+          limit={limitOf(removing)}
+          onRemove={(into) => {
+            const count = transactions.filter((t) => t.category === removing).length;
+            const moved = count > 0 ? ` ${count} catatan pindah ke ${categories.name(into)}.` : '';
+            void attempt(deleteCategory(removing, into), `Kategori ${categories.name(removing)} dihapus.${moved}`);
+          }}
+          onRemoveLimit={() => removeLimit(removing)}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </div>
   );
 }

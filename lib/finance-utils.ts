@@ -2,13 +2,10 @@ import { accountOf, transferLabel } from './accounts';
 import { getTodayDateStr } from './dates';
 import { regionOf } from './geo';
 import {
-  ALL_CATEGORIES,
-  EXPENSE_CATEGORIES,
   type AccountItem,
   type BudgetItem,
   type Category,
   type District,
-  type ExpenseCategory,
   type PaymentMethod,
   type PeriodFilter,
   type TransactionItem,
@@ -390,7 +387,8 @@ export function computeCategoryRegionMatrix(
   }
 
   const rows = (['income', 'expense'] as const).flatMap((type) => {
-    const list = ALL_CATEGORIES.filter((c) => totals.has(`${type}|${c}`)).map((category) => ({
+    const used = transactions.filter((t) => t.type === type).map((t) => t.category);
+    const list = [...new Set(used)].map((category) => ({
       type,
       category,
       total: totals.get(`${type}|${category}`)!,
@@ -512,7 +510,7 @@ export function computeBudgetStatuses(
 export interface BudgetOverview {
   statuses: BudgetStatus[];
   /** Kategori yang sudah dibelanjakan tetapi belum punya batas, terbesar lebih dulu */
-  unbudgeted: { category: ExpenseCategory; spent: number }[];
+  unbudgeted: { category: Category; spent: number }[];
   totalLimit: number;
   /** Semua pengeluaran bulan itu, termasuk kategori tanpa batas */
   totalSpent: number;
@@ -526,12 +524,12 @@ export function computeBudgetOverview(
 ): BudgetOverview {
   const statuses = computeBudgetStatuses(budgets, transactions, monthKey);
   const month = transactions.filter((t) => t.type === 'expense' && getMonthKey(t.date) === monthKey);
-  const unbudgeted = EXPENSE_CATEGORIES.filter((c) => !statuses.some((s) => s.budget.category === c))
+  const unbudgeted = [...new Set(month.map((t) => t.category))]
+    .filter((c) => !statuses.some((s) => s.budget.category === c))
     .map((category) => ({
       category,
       spent: month.reduce((sum, t) => (t.category === category ? sum + t.amount : sum), 0),
     }))
-    .filter((c) => c.spent > 0)
     .sort((a, b) => b.spent - a.spent);
   const totalLimit = statuses.reduce((sum, s) => sum + s.budget.limitAmount, 0);
   const totalSpent = month.reduce((sum, t) => sum + t.amount, 0);
@@ -586,7 +584,8 @@ export function sanitizeCsvCell(value: string | number): string {
 export function buildTransactionsCsv(
   transactions: TransactionItem[],
   accounts: AccountItem[] = [],
-  transfers: TransferItem[] = []
+  transfers: TransferItem[] = [],
+  categoryName: (id: Category) => string = (id) => id
 ): string {
   const headers = [
     'Tanggal',
@@ -613,7 +612,7 @@ export function buildTransactionsCsv(
       t.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
       t.title,
       t.merchant,
-      t.category,
+      categoryName(t.category),
       t.paymentMethod,
       accountOf(t, accounts)?.name ?? '',
       regionOf(t),

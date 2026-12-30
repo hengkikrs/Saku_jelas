@@ -18,10 +18,12 @@ import {
   untilToday,
 } from '@/lib/finance-utils';
 import { listRegions, regionOf } from '@/lib/geo';
-import { ALL_CATEGORIES, type AccountItem, type TransactionItem, type TransferItem } from '@/lib/types';
+import type { AccountItem, TransactionItem, TransferItem } from '@/lib/types';
+import { useStore } from './StoreProvider';
 import { TransactionRow, TransactionThumb, TransferRow } from './TransactionRow';
 import {
   Card,
+  CategoryOptions,
   IconButton,
   Pill,
   Segmented,
@@ -65,6 +67,7 @@ export function TransactionsView({
   onEdit,
   onDelete,
 }: TransactionsViewProps) {
+  const { categories } = useStore();
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income' | 'transfer'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -84,12 +87,12 @@ export function TransactionsView({
       if (regionFilter !== 'all' && regionOf(t) !== regionFilter) return false;
       if (accountFilter !== 'all' && accountOf(t, accounts)?.id !== accountFilter) return false;
       if (q) {
-        const hay = `${t.title} ${t.merchant} ${t.location} ${regionOf(t)} ${t.category} ${t.notes}`.toLowerCase();
+        const hay = `${t.title} ${t.merchant} ${t.location} ${regionOf(t)} ${categories.name(t.category)} ${t.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [transactions, search, typeFilter, categoryFilter, regionFilter, accountFilter, accounts]);
+  }, [transactions, search, typeFilter, categoryFilter, regionFilter, accountFilter, accounts, categories]);
 
   // Transfer tidak punya kategori dan wilayah, jadi hilang saat salah satunya disaring
   const shownTransfers = useMemo(() => {
@@ -156,7 +159,7 @@ export function TransactionsView({
     Boolean(search) || typeFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || accountFilter !== 'all';
 
   const handleExportCsv = () =>
-    downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(filtered, accounts, shownTransfers));
+    downloadText('cuanchill-transaksi', 'csv', buildTransactionsCsv(filtered, accounts, shownTransfers, categories.name));
 
   const resetFilters = () => {
     setSearch('');
@@ -207,11 +210,7 @@ export function TransactionsView({
               className={cn(fieldClass, 'px-2 sm:w-auto sm:px-3')}
             >
               <option value="all">Semua kategori</option>
-              {ALL_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
+              <CategoryOptions of="all" />
             </select>
             <select
               value={regionFilter}
@@ -317,7 +316,7 @@ export function TransactionsView({
                         </span>
                       </span>
                     </button>
-                    <span className="truncate text-ink-2">{tx.category}</span>
+                    <span className="truncate text-ink-2">{categories.name(tx.category)}</span>
                     <span className="min-w-0 text-ink-2">
                       <span className="block truncate">{regionOf(tx)}</span>
                       <span className="block truncate text-[13px] text-ink-3">

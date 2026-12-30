@@ -9,7 +9,8 @@ import { locateDevice } from '@/lib/geolocate';
 import { useCapy } from '@/lib/capy';
 import { HEAT_LAYERS, buildMapStyle } from '@/lib/map-style';
 import { createMap } from './map-base';
-import { categoryStyle, ikonSrc, type IkonName } from './Ikon';
+import { ikonSrc, type IkonName } from './Ikon';
+import { useStore } from './StoreProvider';
 import { useIsDark } from './use-dark';
 
 export type SpendingMapMode = 'heat' | 'marker';
@@ -52,6 +53,7 @@ export default function SpendingMap({ ref, places, zones, mode, focus, selectedK
   const [notice, setNotice] = useState<string | null>(null);
   const dark = useIsDark();
   const capy = useCapy() ?? 'l';
+  const { categories } = useStore();
 
   const spending = useMemo<GeoJSON.FeatureCollection>(() => {
     // Gaji jauh lebih besar daripada belanja, jadi tiap jenis punya skala sendiri
@@ -199,7 +201,7 @@ export default function SpendingMap({ ref, places, zones, mode, focus, selectedK
               p.merchant,
               i === 0
                 ? picture(`/stiker/${capy}/kepala.webp`, 'map-pin-capy')
-                : icon(categoryStyle(p.category).icon, 'map-pin-badge'),
+                : icon(categories.style(p.category).icon, 'map-pin-badge'),
               p.approx ? ', perkiraan' : ''
             )
           );
@@ -231,7 +233,7 @@ export default function SpendingMap({ ref, places, zones, mode, focus, selectedK
       map.off('moveend', declutter);
       for (const m of markers) m.remove();
     };
-  }, [mode, places, zones, selectedKey, onSelect, capy]);
+  }, [mode, places, zones, selectedKey, onSelect, capy, categories]);
 
   const flyTo = (point: GeoPoint, zoom = 15.2) => {
     const map = mapRef.current;

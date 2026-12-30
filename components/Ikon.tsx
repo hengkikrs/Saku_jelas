@@ -2,8 +2,10 @@
 
 import React from 'react';
 import { useCapy, type Capy } from '@/lib/capy';
-import type { Category } from '@/lib/types';
 import { cn } from '@/lib/utils';
+
+/** Tempat di peta yang juga bisa dipilih sebagai ikon kategori, di public/ikon/tempat. */
+const PLACES = ['kafe', 'mie', 'taman', 'bensin', 'kereta', 'hotel', 'bioskop', 'kampus'] as const;
 
 /** Benda saja: tab, kategori, dan judul bagian. Satu gambar untuk semua pengguna di public/ikon/benda. */
 const OBJECTS = [
@@ -11,6 +13,8 @@ const OBJECTS = [
   'beranda', 'catat', 'peta', 'kamera', 'target', 'grafik', 'kartu',
   'kalender', 'jam', 'donat', 'dompet', 'tas', 'celeng', 'ombak', 'permata', 'hitung',
   'bank', 'ponsel', 'transfer',
+  'baju', 'botol', 'dumbel', 'gunting', 'hati', 'kado', 'mobil', 'paw', 'pesawat', 'servis', 'wifi',
+  ...PLACES,
 ] as const;
 type ObjectIkon = (typeof OBJECTS)[number];
 
@@ -19,28 +23,12 @@ type CapyIkon = 'api' | 'cuan' | 'pin' | 'kopi' | 'foto' | 'kepala' | 'online';
 
 export type IkonName = ObjectIkon | CapyIkon;
 
-/* Satu gambar dan satu warna tetap per kategori di semua halaman */
-const CATEGORY_STYLE: Record<Category, { color: string; icon: IkonName }> = {
-  'Makanan & Minuman': { color: '#90b799', icon: 'makan' },
-  'Belanja Harian': { color: '#d58064', icon: 'belanja' },
-  Transportasi: { color: '#ecb955', icon: 'transport' },
-  'Tagihan & Utilitas': { color: '#7fb0bd', icon: 'tagihan' },
-  Kesehatan: { color: '#e79aa0', icon: 'sehat' },
-  Hiburan: { color: '#a88bb5', icon: 'hiburan' },
-  Pendidikan: { color: '#b48a5e', icon: 'didik' },
-  'Tempat Tinggal': { color: '#4a7290', icon: 'rumah' },
-  'Gaji & Usaha': { color: '#90b799', icon: 'gaji' },
-  'Investasi & Bonus': { color: '#ecb955', icon: 'investasi' },
-  Lainnya: { color: '#b9aa95', icon: 'lain' },
-};
-
-export function categoryStyle(category: Category) {
-  return CATEGORY_STYLE[category] ?? CATEGORY_STYLE.Lainnya;
-}
-
 const isObject = (name: IkonName): name is ObjectIkon => (OBJECTS as readonly string[]).includes(name);
 
-export const ikonSrc = (name: IkonName, capy: Capy) => `/ikon/${isObject(name) ? 'benda' : capy}/${name}.svg`;
+const folder = (name: IkonName, capy: Capy) =>
+  (PLACES as readonly string[]).includes(name) ? 'tempat' : isObject(name) ? 'benda' : capy;
+
+export const ikonSrc = (name: IkonName, capy: Capy) => `/ikon/${folder(name, capy)}/${name}.svg`;
 
 /** Gambar hiasan: teks di sebelahnya yang dibacakan pembaca layar. Ukuran lewat className. */
 export function Ikon({ name, className }: { name: IkonName; className?: string }) {
