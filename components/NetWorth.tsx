@@ -200,7 +200,11 @@ export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: N
             <div className="flex items-center gap-1">
               <div className="min-w-0 flex-1">
                 <p className="font-semibold text-ink">Tunai dan rekening</p>
-                <p className="truncate text-xs text-ink-3">{wealth.accounts.map((a) => a.name).join(', ')}</p>
+                <p className="truncate text-xs text-ink-3">
+                  {overdrawn.length > 0
+                    ? 'Akun yang minus dihitung di Utang'
+                    : wealth.accounts.map((a) => a.name).join(', ')}
+                </p>
               </div>
               <span className="font-bold whitespace-nowrap text-ink tabular-nums">
                 {formatRupiah(now.cash)}

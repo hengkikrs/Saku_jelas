@@ -4,7 +4,6 @@ import { regionOf } from './geo';
 import {
   ALL_CATEGORIES,
   EXPENSE_CATEGORIES,
-  PAYMENT_METHODS,
   type AccountItem,
   type BudgetItem,
   type Category,
@@ -81,23 +80,54 @@ export function getCurrentMonthKey(refDate = new Date()): string {
   return `${y}-${m}`;
 }
 
+/**
+ * Catatan yang tanggalnya sudah tiba. Semua jumlah uang memakai aturan ini, sama seperti
+ * saldo akun; catatan bertanggal nanti hanya tampil di daftar transaksi dan kalender.
+ */
+export function untilToday<T extends { date: string }>(list: T[], today = getTodayDateStr()): T[] {
+  return list.filter((t) => t.date <= today);
+}
+
+/** Nama rentang untuk judul, supaya jelas angka mana yang mengikuti filter periode. */
+export const PERIOD_TEXT: Record<PeriodFilter, string> = {
+  '1d': 'hari ini',
+  '7d': '7 hari terakhir',
+  '1m': '30 hari terakhir',
+  '3m': '3 bulan terakhir',
+  all: 'sejak catatan pertama',
+};
+
+/** Selalu berakhir hari ini. "7 hari" adalah hari ini dan enam hari sebelumnya. */
 export function filterByPeriod<T extends { date: string }>(
   transactions: T[],
   period: PeriodFilter,
-  referenceDateStr?: string
+  today = getTodayDateStr()
 ): T[] {
-  if (period === 'all') return transactions;
+  if (period === 'all') return untilToday(transactions, today);
+  const [y, m, d] = today.split('-').map(Number);
+  let first = new Date(y, m - 1, d - ({ '1d': 0, '7d': 6, '1m': 30, '3m': 0 }[period]));
+  // Tiga bulan kalender penuh, supaya selalu memuat tiga kali gajian
+  if (period === '3m') first = new Date(y, m - 4, Math.min(d, new Date(y, m - 3, 0).getDate()) + 1);
+  const start = getTodayDateStr(first);
+  return transactions.filter((t) => t.date >= start && t.date <= today);
+}
 
-  const ref = referenceDateStr
-    ? new Date(`${referenceDateStr}T23:59:59`)
-    : new Date();
+/** Isi daftar transaksi: rentang panjang juga memuat catatan bertanggal nanti, supaya tetap bisa dicari. */
+export function listForPeriod<T extends { date: string }>(list: T[], period: PeriodFilter, today = getTodayDateStr()): T[] {
+  const short = period === '1d' || period === '7d';
+  return [...(short ? [] : list.filter((t) => t.date > today)), ...filterByPeriod(list, period, today)];
+}
 
-  // "1 hari" adalah hari ini saja, "7 hari" adalah hari ini dan enam hari sebelumnya
-  const days = { '1d': 0, '7d': 6, '1m': 30, '3m': 90 }[period];
-  const start = getTodayDateStr(new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - days));
-  const end = days < 30 ? getTodayDateStr(ref) : '9999-12-31';
-
-  return transactions.filter((t) => t.date >= start && t.date <= end);
+/** Persen bulat yang jumlahnya selalu 100: sisa pembulatan diberikan ke pecahan terbesar. */
+export function wholeShares(amounts: number[]): number[] {
+  const total = amounts.reduce((sum, a) => sum + a, 0);
+  if (total <= 0) return amounts.map(() => 0);
+  const exact = amounts.map((a) => (a / total) * 100);
+  const shares = exact.map(Math.floor);
+  const left = 100 - shares.reduce((sum, s) => sum + s, 0);
+  const byFraction = exact.map((e, i) => i).sort((a, b) => exact[b] - shares[b] - (exact[a] - shares[a]));
+  for (const i of byFraction.slice(0, left)) shares[i] += 1;
+  return shares;
 }
 
 export interface FinancialSummary {
@@ -107,7 +137,6 @@ export interface FinancialSummary {
   savingsRate: number; // 0..100 (or negative if overspent)
   transactionCount: number;
   expenseCount: number;
-  avgDailyExpense: number;
   topCategory: { category: Category; amount: number } | null;
   topDistrict: { district: string; amount: number; count: number } | null;
   topMerchant: { merchant: string; amount: number; count: number } | null;
@@ -121,10 +150,8 @@ export function computeSummary(transactions: TransactionItem[]): FinancialSummar
   const byCat = new Map<Category, number>();
   const byDistrict = new Map<string, { amount: number; count: number }>();
   const byMerchant = new Map<string, { amount: number; count: number }>();
-  const activeDates = new Set<string>();
 
   for (const t of transactions) {
-    activeDates.add(t.date);
     if (t.type === 'income') {
       totalIncome += t.amount;
     } else {
@@ -148,8 +175,6 @@ export function computeSummary(transactions: TransactionItem[]): FinancialSummar
   const netBalance = totalIncome - totalExpense;
   const savingsRate =
     totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 100) : 0;
-  const daySpan = Math.max(1, activeDates.size);
-  const avgDailyExpense = Math.round(totalExpense / daySpan);
 
   let topCategory: FinancialSummary['topCategory'] = null;
   for (const [category, amount] of byCat.entries()) {
@@ -179,7 +204,6 @@ export function computeSummary(transactions: TransactionItem[]): FinancialSummar
     savingsRate,
     transactionCount: transactions.length,
     expenseCount,
-    avgDailyExpense,
     topCategory,
     topDistrict,
     topMerchant,
@@ -227,7 +251,6 @@ export function computeCategoryBreakdown(
   transactions: TransactionItem[]
 ): CategoryBreakdownItem[] {
   const expenses = transactions.filter((t) => t.type === 'expense');
-  const total = expenses.reduce((sum, t) => sum + t.amount, 0);
   const map = new Map<Category, { amount: number; count: number }>();
 
   for (const t of expenses) {
@@ -235,14 +258,9 @@ export function computeCategoryBreakdown(
     map.set(t.category, { amount: prev.amount + t.amount, count: prev.count + 1 });
   }
 
-  return Array.from(map.entries())
-    .map(([category, v]) => ({
-      category,
-      amount: v.amount,
-      count: v.count,
-      percentage: total > 0 ? Math.round((v.amount / total) * 100) : 0,
-    }))
-    .sort((a, b) => b.amount - a.amount);
+  const sorted = [...map.entries()].sort((a, b) => b[1].amount - a[1].amount);
+  const shares = wholeShares(sorted.map(([, v]) => v.amount));
+  return sorted.map(([category, v], i) => ({ category, ...v, percentage: shares[i] }));
 }
 
 export interface RegionHeatmapItem {
@@ -435,26 +453,16 @@ export function computePaymentMethodBreakdown(
   transactions: TransactionItem[]
 ): PaymentMethodStat[] {
   const expenses = transactions.filter((t) => t.type === 'expense');
-  const total = expenses.reduce((sum, t) => sum + t.amount, 0);
   const map = new Map<PaymentMethod, { amount: number; count: number }>();
 
-  for (const m of PAYMENT_METHODS) {
-    map.set(m, { amount: 0, count: 0 });
-  }
   for (const t of expenses) {
     const prev = map.get(t.paymentMethod) ?? { amount: 0, count: 0 };
     map.set(t.paymentMethod, { amount: prev.amount + t.amount, count: prev.count + 1 });
   }
 
-  return Array.from(map.entries())
-    .map(([method, v]) => ({
-      method,
-      amount: v.amount,
-      count: v.count,
-      percentage: total > 0 ? Math.round((v.amount / total) * 100) : 0,
-    }))
-    .filter((x) => x.count > 0)
-    .sort((a, b) => b.amount - a.amount);
+  const sorted = [...map.entries()].sort((a, b) => b[1].amount - a[1].amount);
+  const shares = wholeShares(sorted.map(([, v]) => v.amount));
+  return sorted.map(([method, v], i) => ({ method, ...v, percentage: shares[i] }));
 }
 
 export interface BudgetStatus {
@@ -495,7 +503,7 @@ export function computeBudgetStatuses(
       const percentage =
         budget.limitAmount > 0 ? Math.round((spent / budget.limitAmount) * 100) : 0;
       const status: BudgetStatus['status'] =
-        percentage >= 100 ? 'exceeded' : percentage >= 80 ? 'warning' : 'safe';
+        remaining < 0 ? 'exceeded' : percentage >= 80 ? 'warning' : 'safe';
       return { budget, spent, remaining, percentage, status };
     })
     .sort((a, b) => b.percentage - a.percentage);

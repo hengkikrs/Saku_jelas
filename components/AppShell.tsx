@@ -27,7 +27,7 @@ import { IconButton, Segmented, btnPrimary, linkButton } from './ui';
 import { useCapyChoice } from '@/lib/capy';
 import { accountBalances, findShortage, transferLabel, type Shortage } from '@/lib/accounts';
 import { primeCheer } from '@/lib/cheer';
-import { filterByPeriod, formatDateId, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import { filterByPeriod, formatDateId, formatRupiah, getTodayDateStr, listForPeriod } from '@/lib/finance-utils';
 import type { AccountItem, AppTab, PeriodFilter, TransactionItem, TransferItem } from '@/lib/types';
 
 interface NavItem {
@@ -188,12 +188,23 @@ export function AppShell() {
     }, 3200);
   };
 
+  const today = getTodayDateStr();
   const periodTransactions = useMemo(
-    () => filterByPeriod(transactions, period),
-    [transactions, period]
+    () => filterByPeriod(transactions, period, today),
+    [transactions, period, today]
   );
-
-  const periodTransfers = useMemo(() => filterByPeriod(wealth.transfers, period), [wealth.transfers, period]);
+  const listedTransactions = useMemo(
+    () => listForPeriod(transactions, period, today),
+    [transactions, period, today]
+  );
+  const periodTransfers = useMemo(
+    () => filterByPeriod(wealth.transfers, period, today),
+    [wealth.transfers, period, today]
+  );
+  const listedTransfers = useMemo(
+    () => listForPeriod(wealth.transfers, period, today),
+    [wealth.transfers, period, today]
+  );
 
   // Pesan login muncul di atas halaman, jadi harus terlihat walau tombolnya ditekan dari bawah
   useEffect(() => {
@@ -317,7 +328,7 @@ export function AppShell() {
     else await addTransaction(data, photo);
     settled.cover();
     // Struk lama bisa berada di luar rentang yang dipilih, lalu catatannya seperti tidak tersimpan
-    if (!filterByPeriod([data], period).length) setPeriod('all');
+    if (!listForPeriod([data], period).length) setPeriod('all');
     if (editingId) showToast(settled.note || 'Perubahan transaksi berhasil disimpan.');
     else {
       setSaved({
@@ -651,9 +662,14 @@ export function AppShell() {
                 <OverviewView
                   transactions={periodTransactions}
                   allTransactions={transactions}
+                  period={period}
                   budgets={budgets}
                   wealth={wealth}
                   onNavigate={openTab}
+                  onShowUpcoming={() => {
+                    setPeriod('all');
+                    openTab('transactions');
+                  }}
                   onAddNew={handleOpenAdd}
                   onOpen={handleOpenDetail}
                   onEdit={handleOpenEdit}
@@ -667,9 +683,9 @@ export function AppShell() {
 
               {activeTab === 'transactions' && (
                 <TransactionsView
-                  transactions={periodTransactions}
+                  transactions={listedTransactions}
                   allTransactions={transactions}
-                  transfers={periodTransfers}
+                  transfers={listedTransfers}
                   accounts={wealth.accounts}
                   accountChoice={accountChoice}
                   onAccountChoice={setAccountChoice}
@@ -710,6 +726,7 @@ export function AppShell() {
                 <ReportsView
                   transactions={periodTransactions}
                   allTransactions={transactions}
+                  period={period}
                   transfers={periodTransfers}
                   section={reportSection}
                   onSectionChange={setReportSection}

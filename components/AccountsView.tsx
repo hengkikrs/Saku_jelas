@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeftRight, Check, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountBalances, overdraftOf } from '@/lib/accounts';
-import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import { computeSummary, formatRupiah, getTodayDateStr, untilToday } from '@/lib/finance-utils';
 import type { AccountItem, TransferItem } from '@/lib/types';
 import { AccountSheet } from './AccountSheet';
 import { TitleIkon } from './Ikon';
@@ -49,6 +49,8 @@ export function AccountsView({
   const balances = useMemo(() => accountBalances(wealth, transactions, getTodayDateStr()), [wealth, transactions]);
   const total = [...balances.values()].reduce((sum, v) => sum + v, 0);
   const overdraft = overdraftOf(balances);
+  const { totalIncome, totalExpense } = useMemo(() => computeSummary(untilToday(transactions)), [transactions]);
+  const opening = wealth.accounts.reduce((sum, a) => sum + a.opening, 0);
   const { accounts, transfers } = wealth;
   const single = accounts.length < 2;
   /** Akun lain yang saldonya terbesar, untuk menutup akun yang minus */
@@ -59,10 +61,14 @@ export function AccountsView({
     <div className="space-y-6">
       <Card className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 flex-1 basis-60">
-          <h2 className="text-lg font-medium text-ink-2">Total uang di {accounts.length} akun</h2>
+          <h2 className="text-lg font-medium text-ink-2">Total saldo di {accounts.length} akun</h2>
           <FitText max={42} className={`font-display leading-tight font-semibold ${total < 0 ? 'text-out' : 'text-ink'}`}>
             {formatRupiah(total)}
           </FitText>
+          <p className="mt-1 text-sm text-ink-2 tabular-nums">
+            Saldo awal {formatRupiah(opening)}, ditambah uang masuk {formatRupiah(totalIncome)}, dikurangi uang keluar{' '}
+            {formatRupiah(totalExpense)}.
+          </p>
           {overdraft > 0 && (
             <p className="mt-1 text-sm font-semibold text-out">
               Sudah dikurangi {formatRupiah(overdraft)} dari akun yang minus, dan itu dihitung sebagai utang.

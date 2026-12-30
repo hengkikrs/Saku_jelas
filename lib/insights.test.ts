@@ -140,7 +140,8 @@ test('kalender: hari pertama, total bulan, dan bulan lain tidak ikut', () => {
       tx({ date: '2026-12-31', amount: 70, type: 'income', category: 'Gaji & Usaha' }),
       tx({ date: '2026-11-30', amount: 999 }),
     ],
-    '2026-12'
+    '2026-12',
+    '2026-12-31'
   );
   assert.equal(cal.leading, 1); // 1 Desember 2026 hari Selasa
   assert.equal(cal.days.length, 31);

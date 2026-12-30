@@ -1,5 +1,5 @@
 import { accountBalances, overdraftOf } from './accounts';
-import { formatMonthLabel, getMonthKey, getTodayDateStr } from './finance-utils';
+import { formatMonthLabel, getMonthKey, getTodayDateStr, untilToday } from './finance-utils';
 import type { Category, TransactionItem, WealthData, WealthItem } from './types';
 
 /* ---------- Kalender pemasukan dan pengeluaran ---------- */
@@ -16,6 +16,7 @@ export interface MonthCalendar {
   /** Kotak kosong sebelum tanggal 1, minggu dimulai hari Senin */
   leading: number;
   days: CalendarDay[];
+  /** Jumlah sampai hari ini; tanggal yang belum tiba tampil di kotaknya tetapi tidak dijumlahkan */
   income: number;
   expense: number;
   maxIncome: number;
@@ -28,7 +29,11 @@ export function shiftMonth(monthKey: string, offset: number): string {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
-export function computeMonthCalendar(transactions: TransactionItem[], monthKey: string): MonthCalendar {
+export function computeMonthCalendar(
+  transactions: TransactionItem[],
+  monthKey: string,
+  today = getTodayDateStr()
+): MonthCalendar {
   const [y, m] = monthKey.split('-').map(Number);
   const total = new Date(y, m, 0).getDate();
   const days: CalendarDay[] = Array.from({ length: total }, (_, i) => ({
@@ -45,11 +50,12 @@ export function computeMonthCalendar(transactions: TransactionItem[], monthKey: 
     day[t.type] += t.amount;
     day.count += 1;
   }
+  const past = untilToday(days, today);
   return {
     leading: (new Date(y, m - 1, 1).getDay() + 6) % 7,
     days,
-    income: days.reduce((sum, d) => sum + d.income, 0),
-    expense: days.reduce((sum, d) => sum + d.expense, 0),
+    income: past.reduce((sum, d) => sum + d.income, 0),
+    expense: past.reduce((sum, d) => sum + d.expense, 0),
     maxIncome: Math.max(0, ...days.map((d) => d.income)),
     maxExpense: Math.max(0, ...days.map((d) => d.expense)),
   };

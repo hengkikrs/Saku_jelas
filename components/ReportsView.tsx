@@ -9,8 +9,10 @@ import {
   computePaymentMethodBreakdown,
   computeSummary,
   formatRupiah,
+  PERIOD_TEXT,
+  untilToday,
 } from '@/lib/finance-utils';
-import type { TransactionItem, TransferItem, WealthData } from '@/lib/types';
+import type { PeriodFilter, TransactionItem, TransferItem, WealthData } from '@/lib/types';
 import { downloadText } from '@/lib/utils';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
@@ -24,6 +26,7 @@ import { Card, Pill, ProgressBar, SectionHeading, Segmented, btnPrimary, btnSeco
 interface ReportsViewProps {
   transactions: TransactionItem[];
   allTransactions: TransactionItem[];
+  period: PeriodFilter;
   transfers: TransferItem[];
   section: ReportSection;
   onSectionChange: (next: ReportSection) => void;
@@ -38,6 +41,7 @@ export type ReportSection = 'summary' | 'calendar' | 'flow' | 'worth' | 'type';
 export function ReportsView({
   transactions,
   allTransactions,
+  period,
   transfers,
   section,
   onSectionChange,
@@ -48,7 +52,7 @@ export function ReportsView({
 }: ReportsViewProps) {
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const trend = useMemo(
-    () => computeMonthlyTrend(allTransactions),
+    () => computeMonthlyTrend(untilToday(allTransactions)),
     [allTransactions]
   );
   const categories = useMemo(
@@ -64,12 +68,13 @@ export function ReportsView({
     downloadText('cuanchill-laporan', 'csv', buildTransactionsCsv(transactions, wealth.accounts, transfers));
 
   const totals = [
-    { label: 'Masuk', icon: 'dompet' as const, value: formatRupiah(summary.totalIncome), tone: 'in' as const },
+    { label: 'Masuk', icon: 'gaji' as const, value: formatRupiah(summary.totalIncome), tone: 'in' as const },
     { label: 'Keluar', icon: 'tas' as const, value: formatRupiah(summary.totalExpense), tone: 'out' as const },
     {
-      label: 'Selisih',
+      label: 'Ditabung',
       icon: 'celeng' as const,
       value: formatRupiah(summary.netBalance),
+      note: summary.netBalance > 0 && `${summary.savingsRate}% dari uang masuk`,
       tone: summary.netBalance >= 0 ? ('warn' as const) : ('out' as const),
     },
   ];
@@ -106,7 +111,7 @@ export function ReportsView({
       <Card>
         <SectionHeading
           title={<>Ringkasan periode ini<TitleIkon name="hitung" /></>}
-          description={`${summary.transactionCount} transaksi tercatat`}
+          description={`${summary.transactionCount} transaksi, ${PERIOD_TEXT[period]}`}
           action={
             <div className="no-print flex flex-wrap gap-2">
               <button type="button" onClick={handleExportCsv} className={btnSecondary}>
@@ -122,15 +127,16 @@ export function ReportsView({
         />
         <dl className="mt-5 grid gap-x-8 gap-y-4 border-t-2 border-line pt-5 sm:grid-cols-3">
           {totals.map((t) => (
-            <div key={t.label} className="flex items-center justify-between gap-3 sm:block">
+            <div key={t.label} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:block">
               <dt className="flex items-center gap-2 text-[15px] text-ink-2">
                 <Ikon name={t.icon} className="h-9 w-9" />
                 {t.label}
               </dt>
               <dd className="sm:mt-1.5">
-                <Pill tone={t.tone} className="font-display text-lg font-medium sm:px-4 sm:text-2xl">
+                <Pill tone={t.tone} className="font-display text-lg font-medium sm:text-xl lg:px-4 lg:text-2xl">
                   {t.value}
                 </Pill>
+                {t.note && <p className="mt-1 text-right text-sm text-ink-3 tabular-nums sm:text-left">{t.note}</p>}
               </dd>
             </div>
           ))}
@@ -150,13 +156,17 @@ export function ReportsView({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <Card className="flex flex-col lg:col-span-7">
-          <SectionHeading title={<>Pengeluaran per kategori<TitleIkon name="donat" /></>} className="mb-5" />
+          <SectionHeading
+            title={<>Pengeluaran per kategori<TitleIkon name="donat" /></>}
+            description={categories.length > 0 && `Total ${formatRupiah(summary.totalExpense)}`}
+            className="mb-5"
+          />
           {categories.length === 0 ? (
             <p className="py-8 text-center text-sm text-ink-3">
               Belum ada pengeluaran pada periode ini.
             </p>
           ) : (
-            <CategoryDonut data={categories} showAmount className="flex-1 sm:flex-row sm:gap-8" />
+            <CategoryDonut data={categories} className="flex-1 sm:flex-row sm:gap-8" />
           )}
         </Card>
 
@@ -178,7 +188,7 @@ export function ReportsView({
                   </div>
                   <ProgressBar value={m.percentage} label={`Porsi ${m.method}`} />
                   <p className="text-xs text-ink-3 tabular-nums">
-                    {m.percentage}% dari pengeluaran, {m.count} transaksi
+                    {m.percentage === 0 ? '<1' : m.percentage}% dari pengeluaran, {m.count} transaksi
                   </p>
                 </li>
               ))}

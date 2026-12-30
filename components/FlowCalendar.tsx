@@ -29,7 +29,8 @@ export function FlowCalendar({
   const today = getTodayDateStr();
   const [month, setMonth] = useState(thisMonth);
 
-  const calendar = useMemo(() => computeMonthCalendar(transactions, month), [transactions, month]);
+  const calendar = useMemo(() => computeMonthCalendar(transactions, month, today), [transactions, month, today]);
+  const upcoming = calendar.days.reduce((n, d) => (d.date > today ? n + d.count : n), 0);
   const [year, monthNo] = month.split('-').map(Number);
 
   return (
@@ -57,9 +58,10 @@ export function FlowCalendar({
         }
       />
 
-      <div className="mt-4 flex flex-wrap gap-2 text-sm">
+      <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
         <Pill tone="in">Masuk {formatRupiah(calendar.income)}</Pill>
         <Pill tone="out">Keluar {formatRupiah(calendar.expense)}</Pill>
+        {upcoming > 0 && <span className="text-ink-3">{upcoming} catatan bertanggal nanti belum dihitung.</span>}
       </div>
 
       <div className="mt-4 grid grid-cols-7 gap-1 sm:gap-2">

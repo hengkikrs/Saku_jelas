@@ -19,6 +19,9 @@ const POSES = {
   raja: { l: 443, p: 443 },
   investasi: { l: 529, p: 552 },
   bokek: { l: 375, p: 402 },
+  sedih: { l: 443, p: 443 },
+  waspada: { l: 484, p: 518 },
+  senang: { l: 542, p: 555 },
 } as const;
 
 export type MascotPose = keyof typeof POSES;

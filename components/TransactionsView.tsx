@@ -14,6 +14,8 @@ import {
   buildTransactionsCsv,
   formatDateId,
   formatRupiah,
+  getTodayDateStr,
+  untilToday,
 } from '@/lib/finance-utils';
 import { listRegions, regionOf } from '@/lib/geo';
 import { ALL_CATEGORIES, type AccountItem, type TransactionItem, type TransferItem } from '@/lib/types';
@@ -31,6 +33,7 @@ import {
 } from './ui';
 
 interface TransactionsViewProps {
+  /** Catatan pada periode terpilih, termasuk yang tanggalnya belum tiba */
   transactions: TransactionItem[];
   /** Seluruh catatan, supaya pilihan wilayah tidak berubah-ubah mengikuti periode */
   allTransactions: TransactionItem[];
@@ -98,7 +101,12 @@ export function TransactionsView({
         (!q || `transfer ${transferLabel(t, accounts)} ${t.notes}`.toLowerCase().includes(q))
     );
   }, [transfers, search, typeFilter, categoryFilter, regionFilter, accountFilter, accounts]);
-  const transferTotal = shownTransfers.reduce(
+  // Yang tanggalnya belum tiba tetap terdaftar, tetapi belum dijumlahkan, sama seperti saldo akun
+  const today = getTodayDateStr();
+  const counted = useMemo(() => untilToday(filtered, today), [filtered, today]);
+  const countedTransfers = untilToday(shownTransfers, today);
+  const upcoming = filtered.length - counted.length + shownTransfers.length - countedTransfers.length;
+  const transferTotal = countedTransfers.reduce(
     (sum, t) => sum + (accountFilter === t.from ? -t.amount : t.amount),
     0
   );
@@ -106,12 +114,12 @@ export function TransactionsView({
   const filteredTotal = useMemo(() => {
     let inc = 0;
     let exp = 0;
-    for (const t of filtered) {
+    for (const t of counted) {
       if (t.type === 'income') inc += t.amount;
       else exp += t.amount;
     }
     return { inc, exp };
-  }, [filtered]);
+  }, [counted]);
 
   const typeCounts = useMemo(() => {
     const income = transactions.filter((t) => t.type === 'income').length;
@@ -270,7 +278,10 @@ export function TransactionsView({
               className="overflow-hidden p-0 sm:p-0"
             >
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b-2 border-line bg-sunken px-4 py-2 sm:px-5">
-                <h2 className="text-base font-medium text-ink">{formatDateId(date, 'long')}</h2>
+                <h2 className="text-base font-medium text-ink">
+                  {formatDateId(date, 'long')}
+                  {date > today && <span className="ml-2 text-sm font-normal text-ink-3">belum tiba</span>}
+                </h2>
                 <p className="flex gap-3 text-sm font-bold tabular-nums">
                   <span className="sr-only">Total:</span>
                   {exp > 0 && <span className="text-out">- {formatRupiah(exp)}</span>}
@@ -356,7 +367,7 @@ export function TransactionsView({
         <aside className="order-first space-y-4 xl:order-none">
           <Card className="p-4 sm:p-5">
             <h2 className="mb-3 text-lg font-semibold text-ink">
-              Rekap {filtered.length} transaksi
+              Rekap {counted.length} transaksi
             </h2>
             <dl className="flex flex-wrap gap-x-6 gap-y-2.5 xl:block xl:space-y-2.5">
               <div className="flex items-center justify-between gap-3">
@@ -377,7 +388,7 @@ export function TransactionsView({
                   <Pill tone="warn">{formatRupiah(filteredTotal.inc - filteredTotal.exp)}</Pill>
                 </dd>
               </div>
-              {shownTransfers.length > 0 && (
+              {countedTransfers.length > 0 && (
                 <div className="flex items-center justify-between gap-3">
                   <dt className="text-ink-2">Transfer</dt>
                   <dd>
@@ -386,6 +397,11 @@ export function TransactionsView({
                 </div>
               )}
             </dl>
+            {upcoming > 0 && (
+              <p className="mt-3 text-sm text-ink-3">
+                {upcoming} catatan bertanggal nanti belum dihitung.
+              </p>
+            )}
           </Card>
           <button type="button" onClick={handleExportCsv} className={`${btnSecondary} w-full`}>
             <Download className="h-4 w-4" aria-hidden="true" />

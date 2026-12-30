@@ -131,7 +131,7 @@ test('matriks memisahkan skala uang masuk dan keluar', () => {
   assert.deepEqual(computeMerchantStats(sampleTransactions, 'income').map((m) => m.merchant), ['Kantor']);
 });
 
-test('filter 1 hari hanya hari ini, 7 hari termasuk hari ini, periode lama tetap', () => {
+test('filter 1 hari hanya hari ini, 7 hari termasuk hari ini, semua periode berakhir hari ini', () => {
   const at = (date: string) => ({ ...sampleTransactions[1], id: date, date });
   const list = ['2026-12-08', '2026-12-07', '2026-12-06', '2026-12-01', '2026-11-30', '2026-11-07', '2026-11-06', '2026-09-08'].map(at);
   const dates = (period: Parameters<typeof filterByPeriod>[1]) => filterByPeriod(list, period, '2026-12-07').map((t) => t.date);
@@ -139,7 +139,7 @@ test('filter 1 hari hanya hari ini, 7 hari termasuk hari ini, periode lama tetap
   assert.deepEqual(dates('7d'), ['2026-12-07', '2026-12-06', '2026-12-01']);
   assert.equal(dates('1m').at(-1), '2026-11-07');
   assert.equal(dates('3m').at(-1), '2026-09-08');
-  assert.equal(dates('all').length, 8);
+  assert.equal(dates('all').length, 7, 'besok belum dihitung, sama seperti saldo akun');
 });
 
 test('computeTimeHeatmap buckets expenses into correct day/hour blocks', () => {

@@ -8,16 +8,21 @@ import {
   computeMonthlyTrend,
   computeRegionHeatmap,
   computeSummary,
+  formatDateId,
   formatRupiah,
   getCurrentMonthKey,
   getTodayDateStr,
+  PERIOD_TEXT,
+  untilToday,
 } from '@/lib/finance-utils';
 import { accountBalances, overdraftOf } from '@/lib/accounts';
-import type { AppTab, BudgetItem, TransactionItem, WealthData } from '@/lib/types';
+import { readCondition } from '@/lib/condition';
+import type { AppTab, BudgetItem, PeriodFilter, TransactionItem, WealthData } from '@/lib/types';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
 import { Ikon, TitleIkon, type IkonName } from './Ikon';
-import { Mascot, type MascotPose } from './Mascot';
+import { InsightCard } from './InsightCard';
+import { Mascot } from './Mascot';
 import { TransactionRow } from './TransactionRow';
 import {
   AccountIcon,
@@ -34,11 +39,15 @@ import {
 } from './ui';
 
 interface OverviewViewProps {
+  /** Catatan pada periode yang dipilih */
   transactions: TransactionItem[];
   allTransactions: TransactionItem[];
+  period: PeriodFilter;
   budgets: BudgetItem[];
   wealth: WealthData;
   onNavigate: (tab: AppTab) => void;
+  /** Membuka daftar transaksi yang memuat catatan bertanggal nanti */
+  onShowUpcoming: () => void;
   onAddNew: () => void;
   onOpen: (tx: TransactionItem) => void;
   onEdit: (tx: TransactionItem) => void;
@@ -50,6 +59,8 @@ interface OverviewViewProps {
   deviceCount: number;
   onCopyDevice: () => void;
 }
+
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** Kartu angka berwarna: teksnya selalu gelap agar kontras di kedua mode. */
 function TintCard({
@@ -87,9 +98,11 @@ function TintCard({
 export function OverviewView({
   transactions,
   allTransactions,
+  period,
   budgets,
   wealth,
   onNavigate,
+  onShowUpcoming,
   onAddNew,
   onOpen,
   onEdit,
@@ -99,47 +112,41 @@ export function OverviewView({
   deviceCount,
   onCopyDevice,
 }: OverviewViewProps) {
+  const today = getTodayDateStr();
+  const past = useMemo(() => untilToday(allTransactions, today), [allTransactions, today]);
+  const upcoming = allTransactions.length - past.length;
   const summary = useMemo(() => computeSummary(transactions), [transactions]);
   const categories = useMemo(
     () => computeCategoryBreakdown(transactions),
     [transactions]
   );
   const monthlyTrend = useMemo(
-    () => computeMonthlyTrend(allTransactions).slice(-6),
-    [allTransactions]
+    () => computeMonthlyTrend(past).slice(-6),
+    [past]
   );
-  // Lima terbesar tampil sendiri, sisanya digabung agar donat tetap terbaca
-  const donutData = useMemo(() => {
-    if (categories.length <= 6) return categories;
-    const top = categories.filter((c) => c.category !== 'Lainnya').slice(0, 5);
-    const rest = categories.filter((c) => !top.includes(c));
-    return [
-      ...top,
-      {
-        category: 'Lainnya' as const,
-        amount: rest.reduce((sum, c) => sum + c.amount, 0),
-        percentage: Math.max(0, 100 - top.reduce((sum, c) => sum + c.percentage, 0)),
-        count: rest.reduce((sum, c) => sum + c.count, 0),
-      },
-    ];
-  }, [categories]);
   const regions = useMemo(() => computeRegionHeatmap(transactions).slice(0, 6), [transactions]);
   const { statuses, unbudgeted } = useMemo(
-    () => computeBudgetOverview(budgets, allTransactions, getCurrentMonthKey()),
-    [budgets, allTransactions]
+    () => computeBudgetOverview(budgets, past, getCurrentMonthKey()),
+    [budgets, past]
   );
   const budgetStatuses = statuses.slice(0, 4);
   const outside = unbudgeted.reduce((sum, u) => sum + u.spent, 0);
   const balances = useMemo(
-    () => accountBalances(wealth, allTransactions, getTodayDateStr()),
-    [wealth, allTransactions]
+    () => accountBalances(wealth, past, today),
+    [wealth, past, today]
+  );
+  const condition = useMemo(
+    () => readCondition({ transactions: past, budgets, wealth }, today),
+    [past, budgets, wealth, today]
   );
   const totalBalance = [...balances.values()].reduce((sum, v) => sum + v, 0);
   const overdrawn = wealth.accounts.filter((a) => balances.get(a.id)! < 0);
   // Tiga kotak: akun utama lalu yang saldonya terbesar
   const [mainAccount, ...others] = wealth.accounts;
-  const shownAccounts = [mainAccount, ...others.sort((a, b) => balances.get(b.id)! - balances.get(a.id)!)].slice(0, 3);
-  const recentTx = useMemo(() => transactions.slice(0, 5), [transactions]);
+  const sortedAccounts = [mainAccount, ...others.sort((a, b) => balances.get(b.id)! - balances.get(a.id)!)];
+  const shownAccounts = sortedAccounts.slice(0, 3);
+  const hiddenAccounts = sortedAccounts.slice(3);
+  const recentTx = useMemo(() => transactions.slice(0, 8), [transactions]);
 
   if (isEmpty) {
     return (
@@ -179,64 +186,72 @@ export function OverviewView({
     );
   }
 
-  // Pada rentang sehari atau seminggu, belum ada pemasukan itu wajar, bukan tanda bokek
-  const noIncome = summary.totalIncome === 0;
-  const savingsNote = noIncome
-    ? 'Belum ada uang masuk'
-    : summary.savingsRate >= 20
-      ? 'Di atas target 20%'
-      : summary.savingsRate >= 0
-        ? 'Di bawah target 20%'
-        : 'Belum ada sisa';
-  const [pose, mood]: [MascotPose, string] =
-    transactions.length === 0
-      ? ['santai', 'Belum ada catatan pada periode ini.']
-      : noIncome
-        ? ['mikir', 'Belum ada uang masuk pada periode ini.']
-        : summary.netBalance < 0
-          ? ['bokek', 'Pengeluaran melebihi pemasukan. Cek kategori terbesarnya.']
-          : summary.savingsRate >= 20
-            ? ['santai', 'Santai, pengeluaran masih terkendali.']
-            : ['mikir', 'Masih aman, tapi sisanya tipis.'];
+  const range = PERIOD_TEXT[period];
+  const savingsNote =
+    summary.totalIncome === 0
+      ? 'Belum ada uang masuk'
+      : summary.netBalance < 0
+        ? 'Keluar melebihi masuk'
+        : `${summary.savingsRate}% dari uang masuk`;
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-6 lg:col-span-2">
-          <Card className="flex items-center gap-4 py-4 sm:gap-6 sm:py-4">
-            <Mascot pose={pose} className="h-28 shrink-0 sm:-my-1 sm:h-40" />
+          <Card className="flex items-center gap-4 py-4 sm:gap-6 sm:py-5">
             <div className="min-w-0 flex-1">
-              <h2 className="text-base font-medium text-ink-2 sm:text-xl">Isi saku periode ini</h2>
-              <FitText max={42} className="font-display leading-tight font-semibold text-ink">
-                {formatRupiah(summary.netBalance)}
+              <h2 className="text-base font-medium text-ink-2 sm:text-xl">Total saldo saat ini</h2>
+              <FitText
+                max={48}
+                className={`font-display leading-tight font-semibold ${totalBalance < 0 ? 'text-out' : 'text-ink'}`}
+              >
+                {formatRupiah(totalBalance)}
               </FitText>
-              <p className="mt-0.5 text-sm text-ink-2 sm:text-base">{mood}</p>
+              <p className="mt-0.5 text-sm text-ink-2 sm:text-base">
+                Di {wealth.accounts.length} akun, sampai {formatDateId(today)}
+              </p>
+              {upcoming > 0 && (
+                <p className="mt-1 text-sm text-ink-3">
+                  {upcoming} catatan bertanggal nanti belum dihitung.{' '}
+                  <button type="button" onClick={onShowUpcoming} className={linkButton}>
+                    Lihat
+                  </button>
+                </p>
+              )}
             </div>
+            <Ikon name="dompet" className="h-16 w-16 shrink-0 sm:h-24 sm:w-24" />
           </Card>
 
+          <InsightCard condition={condition} onNavigate={onNavigate} />
+
+          <section aria-labelledby="arus-uang">
+          <h2 id="arus-uang" className="mb-3 text-xl font-semibold text-ink">
+            Uang masuk dan keluar <span className="text-base font-medium text-ink-3">{range}</span>
+          </h2>
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:gap-5">
             <TintCard
               label="Masuk"
               value={formatRupiah(summary.totalIncome)}
               note={`dari ${summary.transactionCount - summary.expenseCount} transaksi`}
-              icon="dompet"
+              icon="gaji"
               className="border-sage-edge bg-sage"
             />
             <TintCard
               label="Keluar"
               value={formatRupiah(summary.totalExpense)}
-              note={`${formatRupiah(summary.avgDailyExpense, true)} per hari aktif`}
+              note={`dari ${summary.expenseCount} transaksi`}
               icon="tas"
               className="border-terra-edge bg-terra"
             />
             <TintCard
               label="Ditabung"
-              value={`${summary.savingsRate}%`}
+              value={formatRupiah(summary.netBalance)}
               note={savingsNote}
               icon="celeng"
               className="border-cta-edge bg-cta"
             />
           </dl>
+          </section>
 
           <Card className="p-4 sm:p-5">
             <SectionHeading
@@ -286,11 +301,18 @@ export function OverviewView({
                 </li>
               )}
             </ul>
+            {hiddenAccounts.length > 0 && (
+              <p className="mt-3 text-sm text-ink-2 tabular-nums">
+                {hiddenAccounts.length} akun lain berjumlah{' '}
+                {formatRupiah(hiddenAccounts.reduce((sum, a) => sum + balances.get(a.id)!, 0))}.
+              </p>
+            )}
           </Card>
 
           <Card className="flex flex-1 flex-col overflow-hidden p-0 sm:p-0">
             <SectionHeading
               title={<>Transaksi terbaru<TitleIkon name="catat" /></>}
+              description={capital(range)}
               className="px-4 pt-5 pb-3 sm:px-6"
               action={
                 <button type="button" onClick={() => onNavigate('transactions')} className={linkButton}>
@@ -302,7 +324,7 @@ export function OverviewView({
             {recentTx.length === 0 ? (
               <p className="p-8 text-center text-sm text-ink-3">Belum ada transaksi pada periode ini.</p>
             ) : (
-              <ul className="grid flex-1 auto-rows-fr grid-cols-1 divide-y divide-line border-t border-line">
+              <ul className="grid flex-1 auto-rows-fr grid-cols-1 divide-y divide-line border-t border-line max-lg:[&>li:nth-child(n+6)]:hidden">
                 {recentTx.map((tx) => (
                   <TransactionRow key={tx.id} tx={tx} onOpen={onOpen} onEdit={onEdit} onDelete={onDelete} />
                 ))}
@@ -311,7 +333,7 @@ export function OverviewView({
           </Card>
         </div>
 
-        <div className="space-y-6">
+        <div className="flex min-w-0 flex-col gap-6">
           <Card>
             <SectionHeading
               title={
@@ -320,14 +342,15 @@ export function OverviewView({
                   <TitleIkon name="donat" />
                 </>
               }
+              description={categories.length > 0 ? `${formatRupiah(summary.totalExpense)}, ${range}` : capital(range)}
               className="mb-4"
             />
-            {donutData.length === 0 ? (
+            {categories.length === 0 ? (
               <p className="py-8 text-center text-sm text-ink-3">
                 Belum ada pengeluaran pada periode ini.
               </p>
             ) : (
-              <CategoryDonut data={donutData} />
+              <CategoryDonut data={categories} />
             )}
           </Card>
 
@@ -378,54 +401,57 @@ export function OverviewView({
               </>
             )}
           </Card>
+
+          <Card className="flex flex-1 flex-col">
+            <SectionHeading
+              title={<>Paling banyak keluar di<TitleIkon name="pin" /></>}
+              description={capital(range)}
+              className="mb-4"
+              action={
+                <button type="button" onClick={() => onNavigate('heatmap')} className={linkButton}>
+                  Lihat peta
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              }
+            />
+            {regions.length === 0 ? (
+              <p className="flex flex-1 items-center justify-center py-8 text-center text-sm text-ink-3">
+                Isi wilayah saat mencatat pengeluaran untuk melihat area terpadat.
+              </p>
+            ) : (
+              <ol className="grid flex-1 grid-cols-2 gap-2">
+                {regions.map((d, i) => (
+                  <li
+                    key={d.region}
+                    className={`flex flex-col justify-between rounded-xl border-2 border-edge/50 p-3.5 ${heatClass(d.intensity)} ${
+                      i === 0 ? 'col-span-2' : ''
+                    } ${i === regions.length - 1 && regions.length % 2 === 0 ? 'col-span-2' : ''}`}
+                  >
+                    <span className="truncate text-sm font-medium">{d.region}</span>
+                    <span className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span className={`font-bold whitespace-nowrap tabular-nums ${i === 0 ? 'text-2xl' : 'text-base'}`}>
+                        {formatRupiah(d.amount, true)}
+                      </span>
+                      <span className="text-xs whitespace-nowrap tabular-nums">{d.count}x bayar</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </Card>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
-        <Card className="flex flex-col lg:col-span-7">
-          <SectionHeading title={<>Arus kas bulanan<TitleIkon name="grafik" /></>} className="mb-4" />
-          <div className="h-[300px] lg:h-auto lg:min-h-[300px] lg:flex-1">
-            <CashflowChart data={monthlyTrend} />
-          </div>
-        </Card>
-
-        <Card className="flex flex-col lg:col-span-5">
-          <SectionHeading
-            title={<>Paling banyak keluar di<TitleIkon name="pin" /></>}
-            className="mb-4"
-            action={
-              <button type="button" onClick={() => onNavigate('heatmap')} className={linkButton}>
-                Lihat peta
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-            }
-          />
-          {regions.length === 0 ? (
-            <p className="flex flex-1 items-center justify-center py-8 text-center text-sm text-ink-3">
-              Isi wilayah saat mencatat pengeluaran untuk melihat area terpadat.
-            </p>
-          ) : (
-            <ol className="grid flex-1 grid-cols-2 gap-2">
-              {regions.map((d, i) => (
-                <li
-                  key={d.region}
-                  className={`flex flex-col justify-between rounded-xl border-2 border-edge/50 p-3.5 ${heatClass(d.intensity)} ${
-                    i === 0 ? 'col-span-2' : ''
-                  } ${i === regions.length - 1 && regions.length % 2 === 0 ? 'col-span-2' : ''}`}
-                >
-                  <span className="truncate text-sm font-medium">{d.region}</span>
-                  <span className="mt-1 flex items-baseline justify-between gap-2">
-                    <span className={`font-bold tabular-nums ${i === 0 ? 'text-2xl' : 'text-base'}`}>
-                      {formatRupiah(d.amount, true)}
-                    </span>
-                    <span className="text-xs tabular-nums">{d.count}x bayar</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </Card>
-      </div>
+      <Card>
+        <SectionHeading
+          title={<>Arus kas bulanan<TitleIkon name="grafik" /></>}
+          description="Enam bulan terakhir yang ada catatannya"
+          className="mb-4"
+        />
+        <div className="h-[300px]">
+          <CashflowChart data={monthlyTrend} />
+        </div>
+      </Card>
     </div>
   );
 }

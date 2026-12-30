@@ -1,5 +1,5 @@
 import { accountBalances, overdraftOf } from './accounts';
-import { computeBudgetOverview, getMonthKey } from './finance-utils';
+import { computeBudgetOverview, getMonthKey, untilToday } from './finance-utils';
 import { NO_REGION, regionOf } from './geo';
 import { wealthValueAt } from './insights';
 import { readItems } from './receipt-sums';
@@ -83,7 +83,7 @@ export function collectFacts({ transactions, budgets, goals, wealth }: MoneyReco
     };
   }).reverse();
 
-  const plan = computeBudgetOverview(budgets, transactions, getMonthKey(today));
+  const plan = computeBudgetOverview(budgets, untilToday(transactions, today), getMonthKey(today));
   const limits = new Map(plan.statuses.map((s) => [s.budget.category as string, s.budget.limitAmount]));
   const withinPlan = plan.statuses.reduce((n, s) => n + s.spent, 0);
   const goalTarget = goals.reduce((n, g) => n + g.targetAmount, 0);

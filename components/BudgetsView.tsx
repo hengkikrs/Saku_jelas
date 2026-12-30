@@ -9,6 +9,7 @@ import {
   formatRupiah,
   getCurrentMonthKey,
   groupDigits,
+  untilToday,
 } from '@/lib/finance-utils';
 import {
   EXPENSE_CATEGORIES,
@@ -73,7 +74,7 @@ export function BudgetsView({
 }: BudgetsViewProps) {
   const monthKey = getCurrentMonthKey();
   const { statuses, unbudgeted, totalLimit, totalSpent, remaining: totalRemaining } = useMemo(
-    () => computeBudgetOverview(budgets, transactions, monthKey),
+    () => computeBudgetOverview(budgets, untilToday(transactions), monthKey),
     [budgets, transactions, monthKey]
   );
   const outside = unbudgeted.reduce((sum, u) => sum + u.spent, 0);
