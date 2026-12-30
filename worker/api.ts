@@ -1,5 +1,5 @@
 import { isMapsUrl, isShortMapsLink } from '../lib/maps-link';
-import { adviceRequest, receiptRequest } from './tasks';
+import { CLOUDFLARE_MODEL, OPENROUTER_PHOTO, OPENROUTER_TEXT, adviceQuestion, receiptQuestion } from './tasks';
 
 interface RateLimit {
   limit(options: { key: string }): Promise<{ success: boolean }>;
@@ -7,7 +7,9 @@ interface RateLimit {
 
 export interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
-  /** Secret di Cloudflare; tanpa ini aplikasi memakai cara di perangkat */
+  /** Workers AI, jatah gratis harian milik akun Cloudflare */
+  AI?: { run(model: string, input: object): Promise<unknown> };
+  /** Secret di Cloudflare */
   OPENROUTER_API_KEY?: string;
   /** Kuota AI dipakai bersama, jadi satu orang tidak boleh menghabiskannya dalam semenit */
   AI_LIMIT?: RateLimit;
@@ -16,8 +18,8 @@ export interface Env {
 
 const MAX_PHOTO = 3_000_000;
 const MAX_JSON = 20_000;
-/** Model gratis kadang antre; lebih lama dari ini lebih cepat dibaca di perangkat */
-const PATIENCE = 45_000;
+/** Per penyedia. Keduanya harus muat dalam batas tunggu browser, 60 detik. */
+const PATIENCE = 25_000;
 
 const reply = (status: number, body: object) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -61,64 +63,78 @@ function parseJson(text: string): unknown {
   }
 }
 
-interface ModelError {
-  code?: number;
-  message?: string;
-  /** Asal galatnya: penyedia model, pesan aslinya, dan jeda yang ia minta */
-  metadata?: { provider_name?: string; raw?: unknown; retry_after_seconds?: number };
-}
 interface ModelAnswer {
-  /** Model yang akhirnya menjawab, bisa cadangannya */
-  model?: string;
   choices?: { message?: { content?: string | null } }[];
-  error?: ModelError;
+  error?: { code?: number; message?: string; metadata?: { provider_name?: string; raw?: unknown } };
+}
+type Problem = 'quota' | 'off' | 'busy';
+/** Jawaban AI berupa objek, atau kenapa tidak ada */
+type Asked = object | Problem;
+
+function readAnswer(answer: ModelAnswer | null): Asked {
+  const result = parseJson(answer?.choices?.[0]?.message?.content ?? '');
+  return typeof result === 'object' && result !== null ? result : 'busy';
 }
 
-/**
- * Dicoba lagi sekali saja: kepadatan yang tidak reda dalam beberapa detik biasanya bertahan lama,
- * dan aplikasi punya cara sendiri untuk melanjutkan. Dalam detik.
- */
-const TRIES = 2;
-const USUAL_WAIT = 3;
-const MAX_WAIT = 6;
-
-async function askModel(body: object, key: string): Promise<Response> {
-  const deadline = Date.now() + PATIENCE;
-  for (let attempt = 1; ; attempt++) {
-    let status = 0;
-    let answer: ModelAnswer | null;
-    try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-      });
-      status = res.status;
-      answer = await res.json();
-    } catch (err) {
-      console.error('openrouter', status, err instanceof Error ? err.name : 'gagal');
-      return fail(504, 'busy');
-    }
-    // Galat dari penyedia model bisa datang di dalam jawaban berstatus 200
-    const problem = answer?.error;
-    if (!problem && status === 200) {
-      console.log('openrouter', answer?.model, `percobaan ${attempt}`);
-      const result = parseJson(answer?.choices?.[0]?.message?.content ?? '');
-      return typeof result === 'object' && result !== null ? reply(200, { result }) : fail(502, 'busy');
-    }
-    const code = problem?.code ?? status;
-    const message = problem?.message ?? '';
-    const { provider_name = '', raw = '', retry_after_seconds } = problem?.metadata ?? {};
-    console.error('openrouter', status, code, `${message} | ${provider_name} | ${JSON.stringify(raw)}`.slice(0, 400));
-    if (code === 402 || /per-day/i.test(message)) return fail(429, 'quota');
-    if (code === 401) return fail(503, 'off');
-    // Penyedia gratis yang penuh biasanya longgar lagi dalam hitungan detik
-    const crowded = code === 429 || code === 502 || code === 503;
-    const wait = Math.min(retry_after_seconds ?? USUAL_WAIT, MAX_WAIT) * 1000;
-    if (!crowded || attempt >= TRIES || Date.now() + wait >= deadline) return fail(503, 'busy');
-    await new Promise((resolve) => setTimeout(resolve, wait));
+async function askCloudflare(question: object, { AI }: Env): Promise<Asked> {
+  if (!AI) return 'off';
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const answer = await Promise.race([
+      AI.run(CLOUDFLARE_MODEL, { ...question, chat_template_kwargs: { enable_thinking: false } }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('terlalu lama')), PATIENCE);
+      }),
+    ]);
+    return readAnswer(answer as ModelAnswer);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('workers ai', message.slice(0, 300));
+    // 4006: jatah neuron gratis hari ini habis
+    return /\b4006\b|daily free allocation/i.test(message) ? 'quota' : 'busy';
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function askOpenRouter(question: object, choice: object, { OPENROUTER_API_KEY: key }: Env): Promise<Asked> {
+  if (!key) return 'off';
+  let status = 0;
+  let answer: ModelAnswer | null;
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...question, ...choice }),
+      signal: AbortSignal.timeout(PATIENCE),
+    });
+    status = res.status;
+    answer = await res.json();
+  } catch (err) {
+    console.error('openrouter', status, err instanceof Error ? err.name : 'gagal');
+    return 'busy';
+  }
+  // Galat dari penyedia model bisa datang di dalam jawaban berstatus 200
+  const problem = answer?.error;
+  if (!problem && status === 200) return readAnswer(answer);
+  const code = problem?.code ?? status;
+  const message = problem?.message ?? '';
+  const { provider_name = '', raw = '' } = problem?.metadata ?? {};
+  console.error('openrouter', status, code, `${message} | ${provider_name} | ${JSON.stringify(raw)}`.slice(0, 400));
+  if (code === 402 || /per-day/i.test(message)) return 'quota';
+  return code === 401 ? 'off' : 'busy';
+}
+
+/** Bertanya ke penyedia berikutnya selama yang sebelumnya tidak menjawab. */
+async function askInTurn(providers: (() => Promise<Asked>)[]): Promise<Response> {
+  const problems: Problem[] = [];
+  for (const ask of providers) {
+    const answer = await ask();
+    if (typeof answer === 'object') return reply(200, { result: answer });
+    if (answer !== 'off') problems.push(answer);
+  }
+  if (!problems.length) return fail(503, 'off');
+  return problems.every((p) => p === 'quota') ? fail(429, 'quota') : fail(503, 'busy');
 }
 
 /** Membuka tautan pendek Google Maps. Hanya tujuan pengalihannya yang dibaca, halamannya tidak diambil. */
@@ -150,18 +166,19 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   const visitor = request.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (limiter && !(await limiter.limit({ key: visitor })).success) return fail(429, 'limit');
 
-  const key = env.OPENROUTER_API_KEY;
-  if (task !== 'peta' && !key) return fail(503, 'off');
+  if (task !== 'peta' && !env.AI && !env.OPENROUTER_API_KEY) return fail(503, 'off');
 
   const body = await readBody(request, task === 'struk' ? MAX_PHOTO : MAX_JSON);
   if (!body?.byteLength) return fail(413, 'size');
 
   if (task === 'struk') {
     if (body[0] !== 0xff || body[1] !== 0xd8 || body[2] !== 0xff) return fail(415, 'photo');
-    return askModel(receiptRequest((body as Uint8Array & { toBase64(): string }).toBase64()), key!);
+    const question = receiptQuestion((body as Uint8Array & { toBase64(): string }).toBase64());
+    return askInTurn([() => askCloudflare(question, env), () => askOpenRouter(question, OPENROUTER_PHOTO, env)]);
   }
   const json = parseJson(new TextDecoder().decode(body));
   if (task === 'peta') return openMapsLink((json as { url?: unknown } | null)?.url);
-  const question = adviceRequest(json);
-  return question ? askModel(question, key!) : fail(400, 'facts');
+  const question = adviceQuestion(json);
+  if (!question) return fail(400, 'facts');
+  return askInTurn([() => askOpenRouter(question, OPENROUTER_TEXT, env), () => askCloudflare(question, env)]);
 }

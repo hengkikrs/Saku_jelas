@@ -62,7 +62,7 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
   const raw = answer as Record<string, unknown>;
   const today = getTodayDateStr(now);
 
-  const items: OcrLineItem[] = (Array.isArray(raw.items) ? raw.items : [])
+  let items: OcrLineItem[] = (Array.isArray(raw.items) ? raw.items : [])
     .slice(0, 80)
     .map((entry) => {
       const item = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
@@ -74,7 +74,9 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
     })
     .filter((i) => i.name && i.price > 0);
 
-  const total = rupiah(raw.total);
+  const cash = rupiah(raw.cash);
+  const change = rupiah(raw.change);
+  let total = rupiah(raw.total);
   const merchant = name(raw.merchant, BLUEPRINT_LIMITS.merchantMax);
   if (!total && !merchant && !items.length) return null;
 
@@ -82,6 +84,17 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
   const service = rupiah(raw.service);
   const discount = rupiah(raw.discount);
   const subtotal = rupiah(raw.subtotal);
+  // Harga satuan yang tertulis sebagai harga baris: ketahuan dari jumlahnya
+  const sumOf = (list: OcrLineItem[]) => list.reduce((sum, i) => sum + i.price, 0);
+  const multiplied = items.map((i) => ({ ...i, price: i.price * i.qty }));
+  const goods = subtotal || total;
+  if (!near(sumOf(items), goods) && near(sumOf(multiplied), goods)) items = multiplied;
+  const sums = { subtotal, tax, service, discount, goods: sumOf(items) };
+  // Yang disalin AI kadang uang tunainya. Hanya diganti bila hitungan barangnya memang
+  // menunjuk ke tunai dikurangi kembalian: angka tunai dan kembaliannya juga bisa salah salin.
+  const paid = cash - change;
+  const adds = (value: number) => checkTotal({ ...sums, total: value, cash: 0, change: 0 }) === 'tinggi';
+  if (total && total === cash && change > 0 && paid > 0 && !adds(total) && adds(paid)) total = paid;
   const address = name(raw.address, BLUEPRINT_LIMITS.locationMax);
   // Tanggal yang belum terjadi atau terlalu lama pasti salah baca
   const read = cleanDate(raw.date);
@@ -113,16 +126,7 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
     category,
     items,
     rawText: '',
-    confidence: checkTotal({
-      total,
-      subtotal,
-      tax,
-      service,
-      discount,
-      cash: rupiah(raw.cash),
-      change: rupiah(raw.change),
-      goods: items.reduce((sum, i) => sum + i.price, 0),
-    }),
+    confidence: checkTotal({ ...sums, total, cash, change }),
     missing,
   };
 }

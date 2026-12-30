@@ -62,3 +62,25 @@ test('bukan struk atau jawaban rusak', () => {
   for (const answer of [null, 'halo', 5, [], {}, { merchant: '', total: 0, items: [] }, { items: 'x', total: {} }])
     assert.equal(readAiReceipt(answer, now), null, JSON.stringify(answer));
 });
+
+test('uang tunai yang tersalin sebagai total', () => {
+  const read = (patch: object) => readAiReceipt({ ...base, ...patch }, now)!;
+  assert.deepEqual([read({ total: 20000 }).total, read({ total: 20000 }).confidence], [12500, 'tinggi']);
+  assert.equal(read({ total: 12500, cash: 12500, change: 0 }).total, 12500);
+  assert.equal(read({ total: 20000, cash: 20000, change: 0 }).total, 20000);
+  // Totalnya sudah cocok dengan barangnya, jadi yang salah salin uang tunainya
+  assert.equal(read({ total: 12500, cash: 12500, change: 5000 }).total, 12500);
+  // Tidak ada yang cocok: jangan menebak
+  assert.equal(read({ total: 20000, change: 3000 }).total, 20000);
+});
+
+test('harga satuan dijadikan harga baris hanya bila jumlahnya cocok', () => {
+  const items = [
+    { name: 'INDOMIE GORENG', qty: 2, price: 3500 },
+    { name: 'TEH BOTOL', qty: 1, price: 5500 },
+  ];
+  const prices = (patch: object) => readAiReceipt({ ...base, ...patch }, now)!.items.map((i) => i.price);
+  assert.deepEqual(prices({ items }), [7000, 5500]);
+  assert.deepEqual(prices({ items, subtotal: 9000 }), [3500, 5500]);
+  assert.deepEqual(prices({ items, subtotal: 30000 }), [3500, 5500]);
+});

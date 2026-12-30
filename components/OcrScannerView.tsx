@@ -326,7 +326,7 @@ export function OcrScannerView({
                 </p>
                 <p className="text-xs text-ink-3">
                   {reader === 'ai'
-                    ? 'Foto dikirim ke AI (Gemma dari Google, lewat OpenRouter) untuk dibaca. Bila AI tidak bisa, struk dibaca di perangkat ini.'
+                    ? 'Foto dikirim ke AI Gemma di Cloudflare, atau lewat OpenRouter bila Cloudflare tidak bisa. Kalau keduanya gagal, struk dibaca di perangkat ini.'
                     : 'Foto dibaca di perangkat ini dan tidak dikirim ke mana pun.'}
                 </p>
               </div>

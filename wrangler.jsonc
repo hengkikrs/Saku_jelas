@@ -8,6 +8,8 @@
     "binding": "ASSETS",
     "not_found_handling": "404-page"
   },
+  // Pembaca struk utama, gratis 10.000 neuron per hari
+  "ai": { "binding": "AI" },
   // Per pengunjung. Kuncinya disimpan sebagai secret: bunx wrangler@4 secret put OPENROUTER_API_KEY
   "ratelimits": [
     { "name": "AI_LIMIT", "namespace_id": "1001", "simple": { "limit": 8, "period": 60 } },

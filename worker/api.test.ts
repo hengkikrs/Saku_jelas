@@ -34,6 +34,18 @@ const post = (path: string, body: BodyInit, headers: Record<string, string> = {}
   new Request(`${SITE}/api/${path}`, { method: 'POST', body, headers: { Origin: SITE, ...headers } });
 const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
 const chat = (content: string) => Response.json({ choices: [{ message: { content } }] });
+/** Workers AI tiruan; mengembalikan daftar permintaan yang diterimanya. */
+function cloudflare(answer: () => unknown) {
+  const runs: { model: string; input: { messages: { content: unknown }[] } }[] = [];
+  const AI: Env['AI'] = {
+    run: async (model, input) => {
+      runs.push({ model, input: input as (typeof runs)[number]['input'] });
+      return answer();
+    },
+  };
+  return { AI, runs };
+}
+const said = (content: string) => ({ choices: [{ message: { content } }] });
 const errorOf = async (res: Response) => [res.status, ((await res.json()) as { error: string }).error];
 const facts = () =>
   JSON.stringify(
@@ -84,33 +96,51 @@ test('panggilan yang tidak semestinya tidak sampai ke AI', async () => {
   assert.equal(calls.length, 0);
 });
 
-/** Penyedia yang penuh, dengan jeda nol supaya uji tidak menunggu */
-const soon = { metadata: { provider_name: 'Uji', raw: 'penuh', retry_after_seconds: 0 } };
+test('struk dibaca Cloudflare dulu, OpenRouter hanya bila perlu', async () => {
+  const calls = outside(() => chat('{"total":7000}'));
+  const works = cloudflare(() => said('{"total":5000}'));
+  assert.deepEqual(await (await handleApi(post('struk', jpeg), env({ AI: works.AI }))).json(), { result: { total: 5000 } });
+  assert.deepEqual([works.runs.length, calls.length], [1, 0]);
+  assert.match(works.runs[0].model, /gemma-4/);
+  assert.ok(JSON.stringify(works.runs[0].input).includes('data:image/jpeg;base64,/9j/AQID'));
 
-test('model gratis yang penuh dicoba lagi satu kali', async () => {
-  const full = () => Response.json({ error: { code: 429, message: 'Provider returned error', ...soon } }, { status: 429 });
-  let calls = outside(() => (calls.length < 2 ? full() : chat('{"total":5000}')));
-  assert.deepEqual(await (await handleApi(post('struk', jpeg), env())).json(), { result: { total: 5000 } });
-  assert.equal(calls.length, 2);
-  calls = outside(full);
-  assert.deepEqual(await errorOf(await handleApi(post('struk', jpeg), env())), [503, 'busy']);
-  assert.equal(calls.length, 2);
-  // Jatah harian habis: mencoba lagi percuma
-  calls = outside(() => Response.json({ error: { code: 429, message: 'free-models-per-day', ...soon } }, { status: 429 }));
-  assert.deepEqual(await errorOf(await handleApi(post('struk', jpeg), env())), [429, 'quota']);
-  assert.equal(calls.length, 1);
+  for (const broken of [() => Promise.reject(new Error('3040: Capacity temporarily exceeded')), () => said('maaf'), () => null]) {
+    const { AI } = cloudflare(broken);
+    assert.deepEqual(await (await handleApi(post('struk', jpeg), env({ AI }))).json(), { result: { total: 7000 } });
+  }
+  assert.equal(calls.length, 3);
+});
+
+test('tipe keuangan ditanyakan ke GLM dulu, lalu Cloudflare', async () => {
+  const { AI, runs } = cloudflare(() => said('{"type":"planner"}'));
+  let calls = outside(() => chat('{"type":"saver"}'));
+  assert.deepEqual(await (await handleApi(post('tipe', facts()), env({ AI }))).json(), { result: { type: 'saver' } });
+  assert.deepEqual([calls.length, runs.length], [1, 0]);
+  calls = outside(() => Response.json({ error: { code: 429, message: 'Provider returned error' } }, { status: 429 }));
+  assert.deepEqual(await (await handleApi(post('tipe', facts()), env({ AI }))).json(), { result: { type: 'planner' } });
+  assert.deepEqual([calls.length, runs.length], [1, 1]);
+});
+
+test('alasan gagal merangkum kedua penyedia', async () => {
+  const spent = cloudflare(() => Promise.reject(new Error('4006: you have used up your daily free allocation of 10,000 neurons'))).AI;
+  const noKey = { AI: spent, OPENROUTER_API_KEY: undefined };
+  outside(() => Response.json({ error: { code: 429, message: 'free-models-per-day' } }, { status: 429 }));
+  assert.deepEqual(await errorOf(await handleApi(post('struk', jpeg), env(noKey))), [429, 'quota']);
+  assert.deepEqual(await errorOf(await handleApi(post('struk', jpeg), env({ AI: spent }))), [429, 'quota']);
+  outside(() => Response.json({ error: { code: 502, message: 'Upstream' } }));
+  assert.deepEqual(await errorOf(await handleApi(post('struk', jpeg), env({ AI: spent }))), [503, 'busy']);
 });
 
 test('kegagalan OpenRouter menjadi alasan yang jelas', async () => {
   const cases: [Response | Error, number, string][] = [
     [Response.json({ error: { code: 429, message: 'Rate limit exceeded: free-models-per-day' } }, { status: 429 }), 429, 'quota'],
-    [Response.json({ error: { code: 429, message: 'Provider returned error', ...soon } }, { status: 429 }), 503, 'busy'],
-    [Response.json({ error: { code: 502, message: 'Upstream', ...soon } }), 503, 'busy'],
+    [Response.json({ error: { code: 429, message: 'Provider returned error' } }, { status: 429 }), 503, 'busy'],
+    [Response.json({ error: { code: 502, message: 'Upstream' } }), 503, 'busy'],
     [Response.json({ error: { code: 402, message: 'Insufficient credits' } }, { status: 402 }), 429, 'quota'],
     [Response.json({ error: { code: 401, message: 'No auth' } }, { status: 401 }), 503, 'off'],
-    [chat('maaf, saya tidak bisa'), 502, 'busy'],
-    [new Response('<html>', { status: 500 }), 504, 'busy'],
-    [new DOMException('lama', 'TimeoutError'), 504, 'busy'],
+    [chat('maaf, saya tidak bisa'), 503, 'busy'],
+    [new Response('<html>', { status: 500 }), 503, 'busy'],
+    [new DOMException('lama', 'TimeoutError'), 503, 'busy'],
   ];
   for (const [answer, status, error] of cases) {
     outside(() => {
