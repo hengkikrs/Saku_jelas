@@ -157,6 +157,7 @@ export interface WealthData {
 export interface OcrLineItem {
   name: string;
   qty: number;
+  /** Harga seluruh jumlahnya, bukan harga satuan */
   price: number;
 }
 
@@ -168,7 +169,7 @@ export interface OcrReceiptResult {
   district: District;
   date: string;
   time: string;
-  subtotal: number;
+  /** Pajak dan layanan yang ditambahkan di atas harga barang */
   tax: number;
   discount: number;
   total: number;

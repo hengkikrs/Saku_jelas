@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAIN_ACCOUNT, accountBalances, readWealth, removeAccount, saveAccount } from './accounts';
+import { MAIN_ACCOUNT, accountBalances, findShortage, overdraftOf, readWealth, removeAccount, saveAccount } from './accounts';
 import { emptyData, hasDemo, mergeData, readBackup, withoutDemo, writeBackup } from './backup';
 import { cleanTransaction } from './clean';
 import { buildTransactionsCsv, computeSummary } from './finance-utils';
@@ -29,6 +29,36 @@ const balances = (w: WealthData) => Object.fromEntries(accountBalances(w, list, 
 test('saldo akun mengikuti catatan dan transfer, totalnya sama dengan kekayaan tunai', () => {
   assert.deepEqual(balances(wealth), { utama: 330_000, bri: 1_200_000 });
   assert.equal(computeNetWorthAt(list, wealth, TODAY).cash, 1_530_000);
+});
+
+test('saldo minus terhitung sebagai utang, dan lunas saat terisi lagi', () => {
+  const spent = [...list, cleanTransaction('t5', 'u', { amount: 400_000, date: TODAY })];
+  const minus = computeNetWorthAt(spent, wealth, TODAY);
+  assert.deepEqual(minus, { cash: 1_200_000, assets: 0, debts: 70_000, net: 1_130_000 });
+  assert.equal(overdraftOf(accountBalances(wealth, spent, TODAY)), 70_000);
+  const paid = { ...wealth, transfers: [...wealth.transfers, { id: 'f2', from: 'bri', to: MAIN_ACCOUNT, amount: 70_000, date: TODAY, time: '09:00', notes: '' }] };
+  assert.deepEqual(computeNetWorthAt(spent, paid, TODAY), { cash: 1_130_000, assets: 0, debts: 0, net: 1_130_000 });
+});
+
+test('kekurangan saldo sebelum uang keluar', () => {
+  const ask = (amount: number, more: object = {}, id?: string, w = wealth) =>
+    findShortage(w, list, { amount, date: TODAY, ...more }, TODAY, id);
+  assert.equal(ask(330_000), null);
+  const cash = ask(330_001)!;
+  assert.deepEqual([cash.account.id, cash.balance, cash.short, cash.sources.map((a) => a.account.id)], [MAIN_ACCOUNT, 330_000, 1, ['bri']]);
+  // Akun lain yang tidak cukup tidak ditawarkan, begitu juga tujuan transfernya
+  assert.deepEqual(ask(5_000_000)!.sources, []);
+  assert.deepEqual(ask(330_001, { to: 'bri' })!.sources, []);
+  // Yang sudah minus: hanya bagian catatan ini yang perlu ditutup
+  const low: WealthData = { ...wealth, accounts: [{ ...wealth.accounts[0], opening: -300_000 }, wealth.accounts[1]] };
+  assert.deepEqual([ask(20_000, {}, undefined, low)!.balance, ask(20_000, {}, undefined, low)!.short], [-70_000, 20_000]);
+  // Mengubah catatan tanpa menambah minus tidak ditanya lagi
+  assert.equal(ask(50_000, {}, 't1', low), null);
+  assert.equal(ask(40_000, {}, 't1', low), null);
+  assert.equal(ask(60_000, {}, 't1', low)!.short, 60_000);
+  assert.equal(ask(300_000, { accountId: 'bri', to: MAIN_ACCOUNT }, 'f1'), null);
+  // Catatan untuk nanti dihitung dengan saldo pada harinya
+  assert.equal(ask(329_500, { date: '2027-01-06' })!.short, 499);
 });
 
 test('transfer tidak terhitung sebagai pemasukan atau pengeluaran', () => {

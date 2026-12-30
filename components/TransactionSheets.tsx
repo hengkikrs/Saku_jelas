@@ -5,8 +5,10 @@ import { ExternalLink, Pencil, Receipt, Trash2, X } from 'lucide-react';
 import { formatDateId, formatRupiah } from '@/lib/finance-utils';
 import { regionOf } from '@/lib/geo';
 import { formatLatLng } from '@/lib/maps-link';
+import { readItems } from '@/lib/receipt-sums';
 import type { TransactionItem } from '@/lib/types';
 import { Ikon } from './Ikon';
+import { ItemsTable } from './ItemsEditor';
 import { TransactionPhoto } from './Photo';
 import { Sheet } from './Sheet';
 import { useAccountName } from './StoreProvider';
@@ -27,6 +29,7 @@ export function TransactionDetail({
   onDelete: (id: string) => void;
 }) {
   const region = regionOf(tx);
+  const items = readItems(tx.itemsSummary);
   const account = useAccountName()(tx);
   const point = tx.lat !== undefined && tx.lng !== undefined ? formatLatLng({ lat: tx.lat, lng: tx.lng }) : '';
   const details: [string, React.ReactNode][] = [
@@ -88,7 +91,13 @@ export function TransactionDetail({
               <Receipt className="h-4 w-4" aria-hidden="true" />
               Barang di struk
             </dt>
-            <dd className="rounded-lg bg-sunken p-3 leading-relaxed text-ink-2">{tx.itemsSummary}</dd>
+            <dd>
+              {items ? (
+                <ItemsTable list={items} />
+              ) : (
+                <p className="rounded-lg bg-sunken p-3 leading-relaxed text-ink-2">{tx.itemsSummary}</p>
+              )}
+            </dd>
           </div>
         )}
       </dl>

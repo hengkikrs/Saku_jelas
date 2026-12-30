@@ -2,13 +2,14 @@
 
 import React, { useMemo, useState } from 'react';
 import { ArrowLeftRight, Check, Copy, Pencil, Plus, Trash2 } from 'lucide-react';
-import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountBalances } from '@/lib/accounts';
+import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountBalances, overdraftOf } from '@/lib/accounts';
 import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
 import type { AccountItem, TransferItem } from '@/lib/types';
 import { AccountSheet } from './AccountSheet';
 import { TitleIkon } from './Ikon';
 import { ConfirmSheet } from './Sheet';
 import { useStore } from './StoreProvider';
+import type { TransferDraft } from './TransactionModal';
 import { TransferRow } from './TransactionRow';
 import { AccountIcon, Card, FitText, IconButton, SectionHeading, btnPrimary, btnSecondary, linkButton } from './ui';
 
@@ -36,7 +37,7 @@ export function AccountsView({
   onEditTransfer,
   onShowTransactions,
 }: {
-  onTransfer: (from?: string) => void;
+  onTransfer: (draft?: TransferDraft) => void;
   onEditTransfer: (transfer: TransferItem) => void;
   onShowTransactions: (accountId: string) => void;
 }) {
@@ -45,8 +46,12 @@ export function AccountsView({
   const [removing, setRemoving] = useState<AccountItem | null>(null);
   const balances = useMemo(() => accountBalances(wealth, transactions, getTodayDateStr()), [wealth, transactions]);
   const total = [...balances.values()].reduce((sum, v) => sum + v, 0);
+  const overdraft = overdraftOf(balances);
   const { accounts, transfers } = wealth;
   const single = accounts.length < 2;
+  /** Akun lain yang saldonya terbesar, untuk menutup akun yang minus */
+  const richest = (id: string) =>
+    accounts.filter((a) => a.id !== id).sort((a, b) => balances.get(b.id)! - balances.get(a.id)!)[0].id;
 
   return (
     <div className="space-y-6">
@@ -56,6 +61,11 @@ export function AccountsView({
           <FitText max={42} className={`font-display leading-tight font-semibold ${total < 0 ? 'text-out' : 'text-ink'}`}>
             {formatRupiah(total)}
           </FitText>
+          {overdraft > 0 && (
+            <p className="mt-1 text-sm font-semibold text-out">
+              Sudah dikurangi {formatRupiah(overdraft)} dari akun yang minus, dan itu dihitung sebagai utang.
+            </p>
+          )}
           <p className="mt-1 text-sm text-ink-3">
             {mode === 'cloud' && wealthSynced
               ? 'Daftar akun ikut tersimpan di akun Google Anda.'
@@ -103,6 +113,20 @@ export function AccountsView({
                 <FitText max={28} className={`mt-3 font-display font-semibold ${balance < 0 ? 'text-out' : 'text-ink'}`}>
                   {formatRupiah(balance)}
                 </FitText>
+                {balance < 0 && (
+                  <div className="mt-2 rounded-xl bg-out-soft px-3 py-2 text-sm text-out">
+                    <p>Saldonya minus, jadi dihitung sebagai utang.</p>
+                    {!single && (
+                      <button
+                        type="button"
+                        onClick={() => onTransfer({ from: richest(a.id), to: a.id, amount: -balance })}
+                        className={linkButton}
+                      >
+                        Ambil dari akun lain
+                      </button>
+                    )}
+                  </div>
+                )}
                 {(a.holder || a.number) && (
                   <div className="mt-2 flex items-center gap-2 rounded-xl bg-sunken py-1.5 pr-1.5 pl-3">
                     <div className="min-w-0 flex-1 text-sm">
@@ -117,7 +141,7 @@ export function AccountsView({
                     Lihat catatan
                   </button>
                   {!single && (
-                    <button type="button" onClick={() => onTransfer(a.id)} className={linkButton}>
+                    <button type="button" onClick={() => onTransfer({ from: a.id })} className={linkButton}>
                       Transfer dari sini
                     </button>
                   )}

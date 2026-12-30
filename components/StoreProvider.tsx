@@ -269,6 +269,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [budgets, setBudgets] = useState<BudgetItem[]>([]);
   const [goals, setGoals] = useState<GoalItem[]>([]);
   const [wealth, setWealth] = useState<WealthData>(emptyWealth);
+  /** Isi terbaru, supaya dua perubahan beruntun tidak saling menimpa sebelum layar digambar ulang */
+  const wealthRef = useRef(wealth);
+  const applyWealth = useCallback((next: WealthData) => {
+    wealthRef.current = next;
+    setWealth(next);
+  }, []);
   const [wealthSynced, setWealthSynced] = useState(false);
   const [profile, setProfile] = useState<UserProfile>({ username: '', joinedAt: '' });
   const [deviceIds, setDeviceIds] = useState<string[]>([]);
@@ -338,7 +344,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setTransactions(device.transactions);
       setBudgets(device.budgets);
       setGoals(device.goals);
-      setWealth(device.wealth);
+      applyWealth(device.wealth);
       setProfile(loadLocalProfile(device.transactions));
       setWealthSynced(false);
       setDeviceIds([]);
@@ -374,7 +380,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       wealthOnline.current = online;
       setWealthSynced(online);
-      setWealth(result);
+      applyWealth(result);
     };
 
     const loadCloud = async () => {
@@ -386,7 +392,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setTransactions([]);
       setBudgets([]);
       setGoals([]);
-      setWealth(loadWealth(uid).wealth);
+      applyWealth(loadWealth(uid).wealth);
       setDeviceIds(withoutDemo(loadDevice()).transactions.map((t) => t.id));
       const fallbackName = cleanText(user.displayName || user.email?.split('@')[0], BLUEPRINT_LIMITS.usernameMax) || 'Pengguna';
       const createdAt = getTodayDateStr(new Date(user.metadata.creationTime ?? Date.now()));
@@ -469,7 +475,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [authReady, uid, user, pushWealth]);
+  }, [authReady, uid, user, pushWealth, applyWealth]);
 
   /* ---------- Transaksi ---------- */
 
@@ -660,7 +666,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const saveWealth = useCallback(
     (next: WealthData) => {
       const savedAt = Date.now();
-      setWealth(next);
+      applyWealth(next);
       writeLocal(wealthKey(uid), { ...next, savedAt });
       if (uid && wealthOnline.current) {
         void pushWealth(uid, next, savedAt).catch(() => {
@@ -668,18 +674,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         });
       }
     },
-    [uid, pushWealth]
+    [uid, pushWealth, applyWealth]
   );
 
   const saveAccount = useCallback(
     (input: AccountInput, id?: string) => {
       const accountId = id ?? `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      saveWealth(withAccount(wealth, transactions, getTodayDateStr(), accountId, input));
+      saveWealth(withAccount(wealthRef.current, transactions, getTodayDateStr(), accountId, input));
     },
-    [wealth, transactions, saveWealth]
+    [transactions, saveWealth]
   );
 
-  const deleteAccount = useCallback((id: string) => saveWealth(removeAccount(wealth, id)), [wealth, saveWealth]);
+  const deleteAccount = useCallback((id: string) => saveWealth(removeAccount(wealthRef.current, id)), [saveWealth]);
 
   const saveTransfer = useCallback(
     (input: TransferInput, id?: string) => {
@@ -692,14 +698,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         time: cleanTime(input.time),
         notes: cleanText(input.notes, BLUEPRINT_LIMITS.notesMax),
       };
-      saveWealth({ ...wealth, transfers: sortTransfers([item, ...wealth.transfers.filter((t) => t.id !== item.id)]) });
+      const now = wealthRef.current;
+      saveWealth({ ...now, transfers: sortTransfers([item, ...now.transfers.filter((t) => t.id !== item.id)]) });
     },
-    [wealth, saveWealth]
+    [saveWealth]
   );
 
   const deleteTransfer = useCallback(
-    (id: string) => saveWealth({ ...wealth, transfers: wealth.transfers.filter((t) => t.id !== id) }),
-    [wealth, saveWealth]
+    (id: string) =>
+      saveWealth({ ...wealthRef.current, transfers: wealthRef.current.transfers.filter((t) => t.id !== id) }),
+    [saveWealth]
   );
 
   /* ---------- Profil dan seluruh data ---------- */

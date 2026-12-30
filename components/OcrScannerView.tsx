@@ -21,7 +21,7 @@ import {
   type PaymentMethod,
   type TransactionItem,
 } from '@/lib/types';
-import { formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import { digitsOnly, formatRupiah, getTodayDateStr, groupDigits } from '@/lib/finance-utils';
 import { shrinkPhoto } from '@/lib/photos';
 import {
   readReceipt,
@@ -33,8 +33,10 @@ import {
 } from '@/lib/receipt-read';
 import { ScanError, stopScanner, warmScanner } from '@/lib/receipt-scan';
 import { ACCOUNT_KINDS, MAIN_ACCOUNT } from '@/lib/accounts';
+import { emptyItems, writeItems } from '@/lib/receipt-sums';
 import { AccountSelect } from './AccountSelect';
 import { Ikon } from './Ikon';
+import { ItemsEditor } from './ItemsEditor';
 import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
 import { useStore, type PhotoChange } from './StoreProvider';
 import { Card, Pill, SectionHeading, Segmented, btnPrimary, btnSecondary, fieldClass, labelClass, linkButton } from './ui';
@@ -43,7 +45,7 @@ interface OcrScannerViewProps {
   onSaveTransaction: (
     data: Omit<TransactionItem, 'id' | 'ownerId'>,
     photo?: PhotoChange
-  ) => Promise<void>;
+  ) => Promise<boolean>;
 }
 
 const SAMPLE_RECEIPTS = [
@@ -106,6 +108,7 @@ export function OcrScannerView({
   const [date, setDate] = useState(getTodayDateStr());
   const [time, setTime] = useState('12:00');
   const [notes, setNotes] = useState('');
+  const [items, setItems] = useState(emptyItems);
 
   const request = useRef<AbortController | null>(null);
   useEffect(
@@ -138,13 +141,8 @@ export function OcrScannerView({
     setPlace({ ...read, regionTyped: read.region !== '' });
     setDate(data.date);
     setTime(data.time);
-    setNotes(
-      data.discount > 0
-        ? `Termasuk diskon ${formatRupiah(data.discount)}`
-        : data.tax > 0
-        ? `Termasuk pajak ${formatRupiah(data.tax)}`
-        : ''
-    );
+    setNotes('');
+    setItems({ items: data.items, discount: data.discount, tax: data.tax });
   };
 
   const scan = async (photo: Blob) => {
@@ -215,17 +213,10 @@ export function OcrScannerView({
       return;
     }
 
-    const itemsSummary = ocrResult?.items?.length
-      ? ocrResult.items
-          .map((it) => `${it.qty}x ${it.name} (${formatRupiah(it.price).replace('Rp ', '')})`)
-          .join(', ')
-          .slice(0, BLUEPRINT_LIMITS.itemsSummaryMax)
-      : '';
-
     setSaving(true);
     setScanError(null);
     try {
-      await onSaveTransaction({
+      const done = await onSaveTransaction({
         type: 'expense',
         merchant: merchant.trim(),
         title: title.trim(),
@@ -238,8 +229,11 @@ export function OcrScannerView({
         time,
         notes: notes.trim(),
         receiptSource: 'ocr',
-        itemsSummary,
+        itemsSummary: writeItems(items),
       }, keepPhoto ? receipt : null);
+      if (!done) return;
+      // Dikosongkan supaya struk yang sama tidak tersimpan dua kali
+      handleReset();
       setSaveNotice(
         `Transaksi "${merchant.trim()}" sebesar ${formatRupiah(numericTotal)} berhasil disimpan!`
       );
@@ -530,8 +524,8 @@ export function OcrScannerView({
                     id="ocr-total"
                     type="text"
                     inputMode="numeric"
-                    value={total}
-                    onChange={(e) => setTotal(e.target.value.replace(/[^\d]/g, ''))}
+                    value={groupDigits(total)}
+                    onChange={(e) => setTotal(digitsOnly(e.target.value))}
                     disabled={scanning}
                     required
                     className={`${fieldClass} font-semibold tabular-nums`}
@@ -581,6 +575,16 @@ export function OcrScannerView({
                 </div>
               </div>
 
+              {ocrResult && (
+                <ItemsEditor
+                  value={items}
+                  onChange={setItems}
+                  total={Number(total)}
+                  onTotalChange={(next) => setTotal(String(next))}
+                  disabled={scanning}
+                />
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label
@@ -595,6 +599,7 @@ export function OcrScannerView({
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
                     disabled={scanning}
+                    required
                     className={fieldClass}
                   />
                 </div>
@@ -611,6 +616,7 @@ export function OcrScannerView({
                     value={time}
                     onChange={(e) => setTime(e.target.value)}
                     disabled={scanning}
+                    required
                     className={fieldClass}
                   />
                 </div>
@@ -671,41 +677,6 @@ export function OcrScannerView({
                     <span className="block text-xs text-ink-3">Tampil di daftar transaksi, tersimpan di perangkat ini.</span>
                   </span>
                 </label>
-              )}
-
-              {/* Line items detected */}
-              {ocrResult && ocrResult.items.length > 0 && (
-                <div className="pt-2">
-                  <p className="text-xs font-medium text-ink-2 mb-2">
-                    Daftar belanja ({ocrResult.items.length} barang)
-                  </p>
-                  <div className="border border-line rounded-xl overflow-hidden">
-                    <table className="w-full text-xs">
-                      <thead className="bg-sunken text-ink-3">
-                        <tr>
-                          <th className="py-2 px-3 text-left font-medium">Item</th>
-                          <th className="py-2 px-2 text-center font-medium">Qty</th>
-                          <th className="py-2 px-3 text-right font-medium">Harga</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-line">
-                        {ocrResult.items.map((item, idx) => (
-                          <tr key={`${item.name}-${idx}`}>
-                            <td className="py-2 px-3 text-ink">
-                              {item.name}
-                            </td>
-                            <td className="py-2 px-2 text-center tabular-nums text-ink-2">
-                              {item.qty}
-                            </td>
-                            <td className="py-2 px-3 text-right tabular-nums text-ink">
-                              {formatRupiah(item.price)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
               )}
 
               <div>

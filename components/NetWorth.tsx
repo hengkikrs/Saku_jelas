@@ -3,7 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import { Check, ChevronRight, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { formatDateId, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import { digitsOnly, formatDateId, formatRupiah, getTodayDateStr, groupDigits } from '@/lib/finance-utils';
+import { accountBalances } from '@/lib/accounts';
 import { computeNetWorthSeries, wealthValueAt, withNewValue } from '@/lib/insights';
 import { BLUEPRINT_LIMITS, type TransactionItem, type WealthData, type WealthItem } from '@/lib/types';
 import { TitleIkon } from './Ikon';
@@ -17,8 +18,6 @@ interface NetWorthProps {
   onManageAccounts: () => void;
 }
 
-const digits = (value: string) => value.replace(/[^\d]/g, '').slice(0, 12);
-const grouped = (value: string) => (value ? Number(value).toLocaleString('id-ID') : '');
 
 function AmountForm({
   label,
@@ -45,8 +44,8 @@ function AmountForm({
         inputMode="numeric"
         autoFocus
         aria-label={label}
-        value={grouped(value)}
-        onChange={(e) => setValue(digits(e.target.value))}
+        value={groupDigits(value)}
+        onChange={(e) => setValue(digitsOnly(e.target.value))}
         className={`${fieldClass} min-w-0 flex-1 font-semibold tabular-nums`}
       />
       <IconButton type="submit" aria-label="Simpan nilai" className="border-2 border-cta-edge bg-cta text-on-tint">
@@ -72,6 +71,8 @@ export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: N
   const change = now.net - series[series.length - 2].net;
   const assets = wealth.items.filter((i) => i.kind === 'asset');
   const debts = wealth.items.filter((i) => i.kind === 'debt');
+  const balances = useMemo(() => accountBalances(wealth, transactions, today), [wealth, transactions, today]);
+  const overdrawn = wealth.accounts.filter((a) => balances.get(a.id)! < 0);
 
   const saveItem = (item: WealthItem, next: number) => {
     onChange({ ...wealth, items: wealth.items.map((i) => (i.id === item.id ? withNewValue(i, next, today) : i)) });
@@ -194,7 +195,7 @@ export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: N
                 <p className="font-semibold text-ink">Tunai dan rekening</p>
                 <p className="truncate text-xs text-ink-3">{wealth.accounts.map((a) => a.name).join(', ')}</p>
               </div>
-              <span className={`font-bold whitespace-nowrap tabular-nums ${now.cash < 0 ? 'text-out' : 'text-ink'}`}>
+              <span className="font-bold whitespace-nowrap text-ink tabular-nums">
                 {formatRupiah(now.cash)}
               </span>
               <IconButton aria-label="Kelola akun" title="Kelola akun" onClick={onManageAccounts}>
@@ -209,10 +210,27 @@ export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: N
           Utang
           <span className="tabular-nums">{formatRupiah(now.debts, true)}</span>
         </h3>
-        {debts.length === 0 ? (
+        {now.debts === 0 && debts.length === 0 ? (
           <p className="py-3 text-sm text-ink-3">Tidak ada utang tercatat. Mantap!</p>
         ) : (
-          <ul className="divide-y divide-line">{debts.map(row)}</ul>
+          <ul className="divide-y divide-line">
+            {overdrawn.map((a) => (
+              <li key={a.id} className="flex items-center gap-1 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-ink">Saldo minus {a.name}</p>
+                  <p className="text-xs text-ink-3">Lunas sendiri saat saldonya terisi lagi</p>
+                </div>
+                <span className="font-bold whitespace-nowrap text-out tabular-nums">
+                  {formatRupiah(-balances.get(a.id)!)}
+                </span>
+                <IconButton aria-label={`Kelola akun ${a.name}`} title="Kelola akun" onClick={onManageAccounts}>
+                  <ChevronRight className="h-4 w-4" />
+                </IconButton>
+                <span className="w-7 max-sm:hidden" />
+              </li>
+            ))}
+            {debts.map(row)}
+          </ul>
         )}
 
         {adding ? (
@@ -244,8 +262,8 @@ export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: N
               <input
                 id="wealth-value"
                 inputMode="numeric"
-                value={grouped(value)}
-                onChange={(e) => setValue(digits(e.target.value))}
+                value={groupDigits(value)}
+                onChange={(e) => setValue(digitsOnly(e.target.value))}
                 placeholder="0"
                 className={`${fieldClass} font-semibold tabular-nums`}
                 required

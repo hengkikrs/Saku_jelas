@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Crosshair, ExternalLink, Loader2, Map as MapIcon, X } from 'lucide-react';
-import { describePoint, type GeoPoint, type PlaceName } from '@/lib/geo';
+import { Crosshair, Loader2, Map as MapIcon, X } from 'lucide-react';
+import { describePoint, distanceKm, type GeoPoint, type PlaceName } from '@/lib/geo';
 import { lastPoint, locateDevice, rememberPoint } from '@/lib/geolocate';
 import {
   findMapsUrl,
@@ -13,9 +13,11 @@ import {
   searchAddress,
   type Precision,
 } from '@/lib/maps-link';
+import { placeLabel, type PlaceHit } from '@/lib/place-search';
 import { BLUEPRINT_LIMITS } from '@/lib/types';
 import { Ikon } from './Ikon';
 import { lazyPart } from './lazy';
+import { PlaceSearch } from './PlaceSearch';
 import { IconButton, fieldClass, labelClass, linkButton } from './ui';
 
 const MapPicker = lazyPart(() => import('./MapPicker'), {
@@ -29,7 +31,9 @@ const FOUND_BY_NAME: Record<Precision, string> = {
   street: 'Tautan ini tidak memuat titiknya, dan yang ditemukan baru jalannya. Geser penandanya ke tempat yang tepat.',
   area: 'Tautan ini tidak memuat titiknya, dan yang ditemukan baru wilayahnya. Geser penandanya ke tempat yang tepat.',
 };
-const COPY_NUMBERS = 'Di Google Maps, tekan lama tempatnya lalu salin angka koordinatnya ke kolom Lat, long.';
+const TYPE_NAME = 'Ketik nama tempatnya saja, lalu pilih dari saran.';
+/** Penanda yang digeser sedikit masih menunjuk tempat yang sama. */
+const SAME_PLACE_KM = 0.3;
 
 /** Tautan pendek dibuka lewat server sendiri karena browser tidak boleh membaca tujuan pengalihannya. */
 async function openShortLink(url: URL, signal: AbortSignal): Promise<URL | null> {
@@ -50,18 +54,32 @@ async function openShortLink(url: URL, signal: AbortSignal): Promise<URL | null>
 interface LocationFieldProps {
   point: GeoPoint | null;
   onPointChange: (point: GeoPoint | null) => void;
-  /** Nama tempat dari OpenStreetMap; pemanggil memutuskan apakah isian lama boleh diganti */
-  onPlace: (place: PlaceName) => void;
-  /** Yang dicari saat Google Maps dibuka dari sini */
-  query: string;
+  /** Nama tempat dari titiknya. `chosen` berarti pengguna memilih tempat ini, jadi isian lama diganti. */
+  onPlace: (place: PlaceName, chosen: boolean) => void;
+  name: string;
+  onNameChange: (name: string) => void;
+  onNameLeave: () => void;
+  /** Namanya diisi dari peta, bukan diketik */
+  nameAutomatic: boolean;
+  /** Tempat yang pernah dicatat pengguna */
+  own: PlaceHit[];
   /** Langsung membaca GPS saat form dibuka */
   auto?: boolean;
 }
 
-export function LocationField({ point, onPointChange, onPlace, query, auto = false }: LocationFieldProps) {
+export function LocationField({
+  point,
+  onPointChange,
+  onPlace,
+  name: placeName,
+  onNameChange,
+  onNameLeave,
+  nameAutomatic,
+  own,
+  auto = false,
+}: LocationFieldProps) {
   const id = useId();
   const [status, setStatus] = useState<'idle' | 'locating' | 'naming' | 'opening'>(auto ? 'locating' : 'idle');
-  const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState<string | null>(null);
   /** Teks yang sedang diketik; null berarti kolomnya mengikuti titik di peta */
   const [coords, setCoords] = useState<string | null>(null);
@@ -70,6 +88,9 @@ export function LocationField({ point, onPointChange, onPlace, query, auto = fal
   const coordsRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  /** Bertambah tiap kali peta harus bergeser ke titiknya */
+  const [focus, setFocus] = useState(0);
+  const picked = useRef<GeoPoint | null>(null);
   const request = useRef<AbortController | null>(null);
   const callbacks = useRef({ onPointChange, onPlace });
   useEffect(() => {
@@ -82,27 +103,46 @@ export function LocationField({ point, onPointChange, onPlace, query, auto = fal
     const controller = new AbortController();
     request.current = controller;
     setCoords(null);
+    setLinkError(null);
     callbacks.current.onPointChange(next);
     rememberPoint(next);
+    if (picked.current && distanceKm(picked.current, next) < SAME_PLACE_KM) {
+      setMessage('Titik digeser, nama tempatnya tetap.');
+      return setStatus('idle');
+    }
+    picked.current = null;
     setMessage(note);
     setStatus('naming');
     const place = await describePoint(next, controller.signal);
     if (controller.signal.aborted) return;
-    if (place || name) callbacks.current.onPlace({ label: name || place!.label, region: place?.region ?? '' });
+    if (place || name) callbacks.current.onPlace({ label: name || place!.label, region: place?.region ?? '' }, Boolean(name));
     if (!place) setMessage('Titiknya tersimpan, tetapi nama tempatnya belum terbaca. Ketik wilayahnya di bawah.');
     setStatus('idle');
   }, []);
 
+  /** Saran sudah membawa titik dan wilayahnya, jadi peta bergeser tanpa menunggu apa pun. */
+  const choosePlace = (hit: PlaceHit) => {
+    request.current?.abort();
+    picked.current = hit.point;
+    setCoords(null);
+    setLinkError(null);
+    setStatus('idle');
+    onPointChange(hit.point);
+    rememberPoint(hit.point);
+    onPlace({ label: placeLabel(hit), region: hit.region }, true);
+    setMessage('Peta sudah di tempat ini. Geser penandanya bila kurang pas.');
+    setFocus((n) => n + 1);
+  };
+
+  /** Koordinat atau tautan Google Maps yang ditempel tetap dimengerti. */
   const openLink = async (text: string) => {
-    if (!text.trim()) return setLinkError(null);
     const typed = parseLatLng(text);
     if (typed) {
-      setLink('');
       setLinkError(null);
       return choose(typed, 'Titik dari koordinat yang Anda isi.');
     }
     let url = findMapsUrl(text);
-    if (!url) return setLinkError('Ini bukan tautan Google Maps. Salin lewat tombol Bagikan di Google Maps.');
+    if (!url) return;
 
     request.current?.abort();
     const controller = new AbortController();
@@ -117,27 +157,26 @@ export function LocationField({ point, onPointChange, onPlace, query, auto = fal
     if (isShortMapsLink(url)) {
       url = await openShortLink(url, signal);
       if (signal.aborted) return;
-      if (!url) return stop(`Tautan ini tidak bisa dibuka. Coba lagi. ${COPY_NUMBERS}`);
+      if (!url) return stop(`Tautan ini tidak bisa dibuka. Coba lagi. ${TYPE_NAME}`);
     }
     const place = readMapsUrl(url);
-    if (!place) return stop(`Tautan ini tidak menunjuk satu tempat. ${COPY_NUMBERS}`);
+    if (!place) return stop(`Tautan ini tidak menunjuk satu tempat. ${TYPE_NAME}`);
     const name = place.address.length <= BLUEPRINT_LIMITS.locationMax ? place.address : place.name;
     if (place.point) {
-      setLink('');
       return choose(place.point, `Titik dari Google Maps${place.name ? `: ${place.name}` : ''}.`, name);
     }
     const found = await searchAddress(place.address, signal);
     if (signal.aborted) return;
     if (!found) {
-      if (name) callbacks.current.onPlace({ label: name, region: '' });
-      return stop(`Tautan ini hanya memuat nama tempatnya, dan letaknya tidak ditemukan. Titik di peta belum berubah. ${COPY_NUMBERS}`);
+      if (name) callbacks.current.onPlace({ label: name, region: '' }, true);
+      return stop(`Tautan ini hanya memuat nama tempatnya, dan letaknya tidak ditemukan. Titik di peta belum berubah. ${TYPE_NAME}`);
     }
-    setLink('');
     return choose(found.point, FOUND_BY_NAME[found.precision], name);
   };
 
   const clear = () => {
     request.current?.abort();
+    picked.current = null;
     setStatus('idle');
     setMapOpen(false);
     setMessage(null);
@@ -151,7 +190,6 @@ export function LocationField({ point, onPointChange, onPlace, query, auto = fal
     if (next) return void choose(next, 'Titik dari koordinat yang Anda isi.');
     if (findMapsUrl(text)) {
       setCoords(null);
-      setLink(text);
       return void openLink(text);
     }
     setCoords(text);
@@ -195,6 +233,24 @@ export function LocationField({ point, onPointChange, onPlace, query, auto = fal
 
   return (
     <>
+      <PlaceSearch
+        value={placeName}
+        onChange={(next) => {
+          setLinkError(null);
+          onNameChange(next);
+        }}
+        onChoose={choosePlace}
+        onPasteText={(text) => {
+          if (!parseLatLng(text) && !findMapsUrl(text)) return false;
+          void openLink(text);
+          return true;
+        }}
+        onLeave={onNameLeave}
+        automatic={nameAutomatic}
+        near={point ?? lastPoint()}
+        own={own}
+        error={linkError}
+      />
       <div className="overflow-hidden rounded-xl border-2 border-line-strong bg-sunken/60">
         <div className="flex items-start gap-2.5 px-3.5 py-2.5">
           <Ikon name="pin" className="-ml-1 h-10 w-10" />
@@ -237,19 +293,6 @@ export function LocationField({ point, onPointChange, onPlace, query, auto = fal
                   Pilih di peta
                 </button>
               )}
-              <a
-                href={
-                  query
-                    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`
-                    : 'https://www.google.com/maps'
-                }
-                target="_blank"
-                rel="noreferrer"
-                className={linkButton}
-              >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                Cari di Google Maps
-              </a>
             </div>
           </div>
           {(point || mapOpen) && (
@@ -268,53 +311,12 @@ export function LocationField({ point, onPointChange, onPlace, query, auto = fal
             <MapPicker
               point={point}
               fallback={lastPoint()}
+              focus={focus}
               onPick={(next) => void choose(next, 'Titik dipilih di peta.')}
             />
           </div>
         )}
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`${id}-tautan`} className={labelClass}>
-            Tautan Google Maps (opsional)
-          </label>
-          <input
-            id={`${id}-tautan`}
-            data-field="maps"
-            type="text"
-            inputMode="url"
-            autoComplete="off"
-            value={link}
-            onChange={(e) => {
-              setLink(e.target.value);
-              setLinkError(null);
-            }}
-            onPaste={(e) => {
-              const text = e.clipboardData.getData('text');
-              if (!findMapsUrl(text)) return;
-              e.preventDefault();
-              setLink(text);
-              void openLink(text);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
-              e.preventDefault();
-              void openLink(link);
-            }}
-            onBlur={() => {
-              if (status !== 'opening' && !linkError) void openLink(link);
-            }}
-            placeholder="Tempel dari tombol Bagikan"
-            aria-invalid={linkError !== null}
-            aria-describedby={linkError ? `${id}-tautan-salah` : undefined}
-            className={fieldClass}
-          />
-          {linkError && (
-            <p id={`${id}-tautan-salah`} role="alert" className="mt-1.5 text-sm text-out">
-              {linkError}
-            </p>
-          )}
-        </div>
         <div>
           <label htmlFor={`${id}-latlong`} className={labelClass}>
             Lat, long (opsional)
@@ -357,7 +359,6 @@ export function LocationField({ point, onPointChange, onPlace, query, auto = fal
             </p>
           )}
         </div>
-      </div>
     </>
   );
 }

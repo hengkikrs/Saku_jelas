@@ -19,6 +19,10 @@ import {
 
 export { getTodayDateStr };
 
+/** Isi kolom uang saat diketik: hanya angka, dan tampil dengan titik ribuan. */
+export const digitsOnly = (text: string): string => text.replace(/[^\d]/g, '').slice(0, 12);
+export const groupDigits = (digits: string): string => (digits ? Number(digits).toLocaleString('id-ID') : '');
+
 export function formatRupiah(amount: number, compact = false): string {
   const safeAmount = Number.isFinite(amount) ? amount : 0;
   const abs = Math.abs(safeAmount);

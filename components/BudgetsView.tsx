@@ -4,9 +4,11 @@ import React, { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   computeBudgetOverview,
+  digitsOnly,
   formatDateId,
   formatRupiah,
   getCurrentMonthKey,
+  groupDigits,
 } from '@/lib/finance-utils';
 import {
   EXPENSE_CATEGORIES,
@@ -211,8 +213,8 @@ export function BudgetsView({
                 id="budget-limit"
                 type="text"
                 inputMode="numeric"
-                value={bLimit}
-                onChange={(e) => setBLimit(e.target.value.replace(/[^\d]/g, ''))}
+                value={groupDigits(bLimit)}
+                onChange={(e) => setBLimit(digitsOnly(e.target.value))}
                 className={`${fieldClass} tabular-nums`}
                 required
               />
@@ -296,10 +298,10 @@ export function BudgetsView({
                         type="text"
                         inputMode="numeric"
                         autoFocus
-                        value={editBudgetVal}
+                        value={groupDigits(editBudgetVal)}
                         aria-label={`Batas baru untuk ${budget.category}`}
                         onChange={(e) =>
-                          setEditBudgetVal(e.target.value.replace(/[^\d]/g, ''))
+                          setEditBudgetVal(digitsOnly(e.target.value))
                         }
                         className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
                       />
@@ -398,8 +400,8 @@ export function BudgetsView({
                 id="goal-target"
                 type="text"
                 inputMode="numeric"
-                value={gTarget}
-                onChange={(e) => setGTarget(e.target.value.replace(/[^\d]/g, ''))}
+                value={groupDigits(gTarget)}
+                onChange={(e) => setGTarget(digitsOnly(e.target.value))}
                 className={`${fieldClass} tabular-nums`}
                 required
               />
@@ -412,8 +414,8 @@ export function BudgetsView({
                 id="goal-current"
                 type="text"
                 inputMode="numeric"
-                value={gCurrent}
-                onChange={(e) => setGCurrent(e.target.value.replace(/[^\d]/g, ''))}
+                value={groupDigits(gCurrent)}
+                onChange={(e) => setGCurrent(digitsOnly(e.target.value))}
                 placeholder="0"
                 className={`${fieldClass} tabular-nums`}
               />
@@ -510,10 +512,10 @@ export function BudgetsView({
                       <input
                         type="text"
                         inputMode="numeric"
-                        value={depositVal}
+                        value={groupDigits(depositVal)}
                         placeholder="Nominal +"
                         aria-label={`Tambah saldo untuk ${goal.name}`}
-                        onChange={(e) => setDepositVal(e.target.value.replace(/[^\d]/g, ''))}
+                        onChange={(e) => setDepositVal(digitsOnly(e.target.value))}
                         className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
                       />
                       <button

@@ -12,6 +12,7 @@ import {
   type GeoPoint,
 } from '@/lib/geo';
 import { BLUEPRINT_LIMITS, ONLINE_REGION, type TransactionItem } from '@/lib/types';
+import { ownPlaces } from '@/lib/place-search';
 import { LocationField } from './LocationField';
 import { useStore } from './StoreProvider';
 import { Segmented, fieldClass, labelClass } from './ui';
@@ -84,6 +85,7 @@ export function PlaceFields({
     () => listRegions(transactions).filter((r) => r !== ONLINE_REGION && r !== NO_REGION),
     [transactions]
   );
+  const own = useMemo(() => ownPlaces(transactions), [transactions]);
   const patch = (next: Partial<PlaceValue>) => onChange((prev) => ({ ...prev, ...next }));
 
   return (
@@ -124,59 +126,47 @@ export function PlaceFields({
             point={value.point}
             onPointChange={(point) => patch({ point })}
             auto={autoGps}
-            query={[value.location.trim(), value.region.trim()].filter(Boolean).join(', ')}
-            onPlace={(place) =>
-              onChange((prev) => ({
-                ...prev,
-                location: prev.locationTyped ? prev.location : place.label,
-                region: prev.regionTyped ? prev.region : place.region || prev.region,
-              }))
+            name={value.location}
+            nameAutomatic={!value.locationTyped}
+            own={own}
+            onNameChange={(location) => patch({ location, locationTyped: location.trim() !== '' })}
+            onNameLeave={() =>
+              onChange((prev) =>
+                prev.regionTyped || prev.point ? prev : { ...prev, region: guessRegion(prev.location) || prev.region }
+              )
+            }
+            onPlace={(found, chosen) =>
+              onChange((prev) =>
+                chosen
+                  ? { ...prev, location: found.label, region: found.region || prev.region, locationTyped: false, regionTyped: false }
+                  : {
+                      ...prev,
+                      location: prev.locationTyped ? prev.location : found.label,
+                      region: prev.regionTyped ? prev.region : found.region || prev.region,
+                    }
+              )
             }
           />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor={`${id}-lokasi`} className={labelClass}>
-                Detail lokasi
-              </label>
-              <input
-                id={`${id}-lokasi`}
-                data-field="location"
-                type="text"
-                maxLength={BLUEPRINT_LIMITS.locationMax}
-                value={value.location}
-                onChange={(e) => patch({ location: e.target.value, locationTyped: e.target.value.trim() !== '' })}
-                onBlur={() =>
-                  onChange((prev) =>
-                    prev.regionTyped || prev.point
-                      ? prev
-                      : { ...prev, region: guessRegion(prev.location) || prev.region }
-                  )
-                }
-                placeholder="Misal: Jl. Braga, Bandung"
-                className={fieldClass}
-              />
-            </div>
-            <div>
-              <label htmlFor={`${id}-wilayah`} className={labelClass}>
-                Wilayah
-              </label>
-              <input
-                id={`${id}-wilayah`}
-                data-field="region"
-                type="text"
-                list={`${id}-daftar`}
-                maxLength={REGION_MAX}
-                value={value.region}
-                onChange={(e) => patch({ region: e.target.value, regionTyped: e.target.value.trim() !== '' })}
-                placeholder="Terisi dari lokasi"
-                className={fieldClass}
-              />
-              <datalist id={`${id}-daftar`}>
-                {known.map((r) => (
-                  <option key={r} value={r} />
-                ))}
-              </datalist>
-            </div>
+          <div>
+            <label htmlFor={`${id}-wilayah`} className={labelClass}>
+              Wilayah
+            </label>
+            <input
+              id={`${id}-wilayah`}
+              data-field="region"
+              type="text"
+              list={`${id}-daftar`}
+              maxLength={REGION_MAX}
+              value={value.region}
+              onChange={(e) => patch({ region: e.target.value, regionTyped: e.target.value.trim() !== '' })}
+              placeholder="Terisi dari lokasi"
+              className={fieldClass}
+            />
+            <datalist id={`${id}-daftar`}>
+              {known.map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
           </div>
         </>
       )}

@@ -12,10 +12,13 @@ import { useIsDark } from './use-dark';
 export default function MapPicker({
   point,
   fallback,
+  focus,
   onPick,
 }: {
   point: GeoPoint | null;
   fallback: GeoPoint;
+  /** Angka baru berarti peta bergeser ke titiknya walau penandanya sudah terlihat */
+  focus: number;
   onPick: (point: GeoPoint) => void;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -26,6 +29,7 @@ export default function MapPicker({
   const capyRef = useRef<Capy>(useCapy() ?? 'l');
   const pickRef = useRef(onPick);
   const startRef = useRef({ point: point ?? fallback, dark });
+  const focusRef = useRef(focus);
   useEffect(() => {
     pickRef.current = onPick;
   });
@@ -76,8 +80,11 @@ export default function MapPicker({
       markerRef.current = marker;
     }
     markerRef.current.setLngLat([point.lng, point.lat]).addTo(map);
-    if (!map.getBounds().contains([point.lng, point.lat])) map.jumpTo({ center: [point.lng, point.lat] });
-  }, [point]);
+    const center: [number, number] = [point.lng, point.lat];
+    if (focusRef.current !== focus) map.flyTo({ center, zoom: Math.max(15.5, map.getZoom()), maxDuration: 1200 });
+    else if (!map.getBounds().contains(center)) map.jumpTo({ center });
+    focusRef.current = focus;
+  }, [point, focus]);
 
   if (failed) {
     return <p className="p-3 text-sm text-ink-3">Peta tidak tersedia di browser ini.</p>;

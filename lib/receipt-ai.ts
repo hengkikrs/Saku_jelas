@@ -1,13 +1,13 @@
 import { cleanAmount, cleanDate, cleanText } from './clean';
 import { getTodayDateStr } from './dates';
 import { normalizeDistrict } from './finance-utils';
+import { settleReceipt, type Discount } from './receipt-sums';
 import { receiptTitle, tidyCase } from './receipt-text';
 import {
   BLUEPRINT_LIMITS,
   EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
   type ExpenseCategory,
-  type OcrLineItem,
   type OcrReceiptResult,
   type PaymentMethod,
 } from './types';
@@ -19,6 +19,12 @@ export function rupiah(value: unknown): number {
   return cleanAmount(value.replace(/[^\d.,]/g, '').replace(/[.,]\d{1,2}$/, '').replace(/[.,]/g, ''));
 }
 
+/** Sama, tetapi minusnya dipertahankan: -2000, "-2.000", "(2.000)". Akhiran ",-" hanya kebiasaan menulis harga. */
+const signedRupiah = (value: unknown): number => {
+  const minus = typeof value === 'number' ? value < 0 : typeof value === 'string' && /^[^\d]*[-−(][^\d]*\d|\d\s*-\s*$/.test(value);
+  return minus ? -rupiah(value) : rupiah(value);
+};
+
 const text = (value: unknown, max: number) =>
   typeof value === 'string' || typeof value === 'number' ? cleanText(String(value).replace(/\s+/g, ' '), max) : '';
 
@@ -28,73 +34,39 @@ const name = (value: unknown, max: number) => {
   return raw && raw === raw.toUpperCase() ? tidyCase(raw) : raw;
 };
 
-const near = (a: number, b: number) => a > 0 && Math.abs(a - b) <= 2;
-
-/**
- * Seberapa bisa totalnya dipercaya. AI kadang salah menyalin angka dengan sangat yakin,
- * jadi yang dinilai adalah hitungan di struknya, bukan keyakinan AI sendiri.
- */
-export function checkTotal(r: {
-  total: number;
-  subtotal: number;
-  tax: number;
-  service: number;
-  discount: number;
-  cash: number;
-  change: number;
-  goods: number;
-}): 'tinggi' | 'sedang' | 'rendah' {
-  if (!r.total) return 'rendah';
-  const bases = [r.subtotal, r.goods].filter((v) => v > 0);
-  const extra = r.tax + r.service;
-  // Pajak dan diskon bisa sudah termasuk di harga barangnya
-  const sums = bases.flatMap((v) => [v, v + extra, v - r.discount, v + extra - r.discount]);
-  if (r.cash > 0 && r.cash >= r.change) sums.push(r.cash - r.change);
-  if (sums.some((v) => near(v, r.total))) return 'tinggi';
-  // Pembulatan kasir ke ratusan terdekat
-  if (sums.some((v) => Math.abs(v - r.total) < 100)) return 'sedang';
-  return bases.length ? 'rendah' : 'sedang';
-}
-
 /** Merapikan jawaban AI menjadi isian yang sama dengan hasil Tesseract; null bila bukan struk. */
 export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResult | null {
   if (typeof answer !== 'object' || answer === null) return null;
   const raw = answer as Record<string, unknown>;
   const today = getTodayDateStr(now);
 
-  let items: OcrLineItem[] = (Array.isArray(raw.items) ? raw.items : [])
-    .slice(0, 80)
-    .map((entry) => {
-      const item = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
-      return {
-        name: name(item.name, 80),
-        qty: Math.min(999, Math.max(1, Math.round(Number(item.qty)) || 1)),
-        price: rupiah(item.price),
-      };
-    })
-    .filter((i) => i.name && i.price > 0);
-
-  const cash = rupiah(raw.cash);
-  const change = rupiah(raw.change);
-  let total = rupiah(raw.total);
+  const rows = (value: unknown) =>
+    (Array.isArray(value) ? value : [])
+      .slice(0, 80)
+      .map((entry) => (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>);
+  const lines = rows(raw.items)
+    .map((item) => ({
+      name: name(item.name, 80),
+      qty: Math.min(999, Math.max(1, Math.round(Number(item.qty)) || 1)),
+      price: signedRupiah(item.price),
+    }))
+    .filter((i) => i.name && i.price !== 0);
+  const discounts: Discount[] = rows(raw.discounts).map((d) => ({ name: text(d.name, 80), amount: rupiah(d.amount) }));
   const merchant = name(raw.merchant, BLUEPRINT_LIMITS.merchantMax);
-  if (!total && !merchant && !items.length) return null;
+  if (!rupiah(raw.total) && !merchant && !lines.length) return null;
 
-  const tax = rupiah(raw.tax);
-  const service = rupiah(raw.service);
-  const discount = rupiah(raw.discount);
-  const subtotal = rupiah(raw.subtotal);
-  // Harga satuan yang tertulis sebagai harga baris: ketahuan dari jumlahnya
-  const sumOf = (list: OcrLineItem[]) => list.reduce((sum, i) => sum + i.price, 0);
-  const multiplied = items.map((i) => ({ ...i, price: i.price * i.qty }));
-  const goods = subtotal || total;
-  if (!near(sumOf(items), goods) && near(sumOf(multiplied), goods)) items = multiplied;
-  const sums = { subtotal, tax, service, discount, goods: sumOf(items) };
-  // Yang disalin AI kadang uang tunainya. Hanya diganti bila hitungan barangnya memang
-  // menunjuk ke angka itu dikurangi kembalian: kembaliannya juga bisa salah salin.
-  const paid = total - change;
-  const adds = (value: number) => checkTotal({ ...sums, total: value, cash: 0, change: 0 }) === 'tinggi';
-  if (change > 0 && paid > 0 && !adds(total) && adds(paid)) total = paid;
+  // AI kadang salah menyalin dengan sangat yakin, jadi yang menentukan adalah hitungan di struknya
+  const { items, discount, tax, total, confidence } = settleReceipt({
+    lines,
+    discounts,
+    discount: rupiah(raw.discount),
+    tax: rupiah(raw.tax),
+    service: rupiah(raw.service),
+    subtotal: rupiah(raw.subtotal),
+    total: rupiah(raw.total),
+    cash: rupiah(raw.cash),
+    change: rupiah(raw.change),
+  });
   const address = name(raw.address, BLUEPRINT_LIMITS.locationMax);
   // Tanggal yang belum terjadi atau terlalu lama pasti salah baca
   const read = cleanDate(raw.date);
@@ -118,15 +90,14 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
     district: normalizeDistrict(address || merchant),
     date: date ?? today,
     time: time ?? (date && date !== today ? '12:00' : clock),
-    subtotal: subtotal || total,
-    tax: tax + service,
+    tax,
     discount,
     total,
     paymentMethod,
     category,
     items,
     rawText: '',
-    confidence: checkTotal({ ...sums, total, cash, change }),
+    confidence,
     missing,
   };
 }

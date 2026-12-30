@@ -142,6 +142,60 @@ export function accountBalances(
   return balance;
 }
 
+/** Saldo minus berarti uangnya dipinjam dulu, jadi dihitung sebagai utang sampai saldonya terisi lagi. */
+export const overdraftOf = (balances: Map<string, number>): number =>
+  [...balances.values()].reduce((sum, v) => sum + Math.max(0, -v), 0);
+
+export interface Shortage {
+  account: AccountItem;
+  /** Saldo sebelum uang ini keluar */
+  balance: number;
+  amount: number;
+  /** Bagian yang tidak tertutup saldonya */
+  short: number;
+  /** Akun lain yang cukup untuk menutup kekurangannya, saldo terbesar lebih dulu */
+  sources: { account: AccountItem; balance: number }[];
+}
+
+/**
+ * Kekurangan saldo bila uang ini keluar dari akunnya, atau null bila cukup. `replacing`
+ * adalah catatan yang sedang diubah: tidak ditanya lagi kalau perubahannya tidak menambah minus.
+ */
+export function findShortage(
+  wealth: Pick<WealthData, 'accounts' | 'transfers'>,
+  transactions: TransactionItem[],
+  spend: { accountId?: string; to?: string; amount: number; date: string },
+  today: string,
+  replacing?: string
+): Shortage | null {
+  const date = spend.date > today ? spend.date : today;
+  const account = accountOf(spend, wealth.accounts);
+  if (!account) return null;
+  const now = accountBalances(wealth, transactions, date);
+  const before = replacing
+    ? accountBalances(
+        { accounts: wealth.accounts, transfers: wealth.transfers.filter((t) => t.id !== replacing) },
+        transactions.filter((t) => t.id !== replacing),
+        date
+      )
+    : now;
+  const balance = before.get(account.id) ?? 0;
+  const after = balance - spend.amount;
+  if (after >= 0 || (replacing && after >= (now.get(account.id) ?? 0))) return null;
+  const short = Math.min(spend.amount, -after);
+  return {
+    account,
+    balance,
+    amount: spend.amount,
+    short,
+    sources: wealth.accounts
+      .filter((a) => a.id !== account.id && a.id !== spend.to)
+      .map((a) => ({ account: a, balance: before.get(a.id) ?? 0 }))
+      .filter((s) => s.balance >= short)
+      .sort((a, b) => b.balance - a.balance),
+  };
+}
+
 export type AccountInput = Omit<AccountItem, 'id' | 'opening'> & { balance: number };
 
 /** Menyimpan akun baru atau perubahan; nominal yang diketik adalah saldo saat ini. */

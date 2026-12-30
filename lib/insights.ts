@@ -1,3 +1,4 @@
+import { accountBalances, overdraftOf } from './accounts';
 import { formatMonthLabel, getMonthKey, getTodayDateStr } from './finance-utils';
 import type { Category, TransactionItem, WealthData, WealthItem } from './types';
 
@@ -267,14 +268,6 @@ export const FLOW_NODE_WIDTH = NODE_WIDTH;
 
 /* ---------- Kekayaan bersih ---------- */
 
-export function netOf(transactions: TransactionItem[], untilDate?: string): number {
-  return transactions.reduce(
-    (sum, t) =>
-      untilDate && t.date > untilDate ? sum : sum + (t.type === 'income' ? t.amount : -t.amount),
-    0
-  );
-}
-
 /** Nilai yang berlaku pada tanggal itu; sebelum catatan pertama dipakai nilai pertama. */
 export function wealthValueAt(item: WealthItem, date: string): number {
   let value = item.values[0]?.value ?? 0;
@@ -298,10 +291,10 @@ export function computeNetWorthAt(
 ): Omit<NetWorthPoint, 'month' | 'label'> {
   const sum = (kind: WealthItem['kind']) =>
     wealth.items.filter((i) => i.kind === kind).reduce((s, i) => s + wealthValueAt(i, date), 0);
-  // Transfer antar akun saling menutup, jadi total uangnya tidak perlu menghitungnya
-  const cash = wealth.accounts.reduce((s, a) => s + a.opening, 0) + netOf(transactions, date);
+  const balances = accountBalances(wealth, transactions, date);
+  const cash = [...balances.values()].reduce((s, v) => s + Math.max(0, v), 0);
   const assets = sum('asset');
-  const debts = sum('debt');
+  const debts = sum('debt') + overdraftOf(balances);
   return { cash, assets, debts, net: cash + assets - debts };
 }
 

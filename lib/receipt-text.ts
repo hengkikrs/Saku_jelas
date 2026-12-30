@@ -11,6 +11,7 @@ import {
   type PaymentMethod,
 } from './types';
 import { getTodayDateStr, normalizeDistrict } from './finance-utils';
+import { hasOffWord, isDiscountName, settleReceipt, type Discount } from './receipt-sums';
 
 export interface ReceiptLine {
   text: string;
@@ -301,12 +302,22 @@ function cleanName(raw: string): string {
 const looksLikeName = (s: string) =>
   letters(s) >= 3 && letters(s) >= s.replace(/\s/g, '').length * 0.6 && wordsOf(s).some((w) => w.length >= 3 && /[aiueoy]/.test(w));
 
+/** "Paket Promo Hemat 25.000": menyebut promo, tetapi tanpa minus dan dengan nama barang. */
+const soldAsPromo = ({ label, line: { text } }: Reading) =>
+  label === 'discount' && !/[-−(]\s*(?:Rp\.?\s*)?\d/i.test(text) && hasOffWord(text) && !isDiscountName(text.replace(/[\d.,]{4,}/g, ' '));
+
+/** Setiap baris potongan, dari atas ke bawah. */
+const readDiscounts = (rows: Reading[]): Discount[] =>
+  rows.filter((r) => r.label === 'discount' && !soldAsPromo(r) && last(r) > 0).map((r) => ({ name: cleanName(r.line.text), amount: last(r) }));
+
 function readItems(rows: Reading[]): OcrLineItem[] {
   const end = rows.findIndex((r) => r.label && r.label !== 'discount' && r.label !== 'count' && r.amounts.length > 0);
   const body = rows.slice(0, end < 0 ? rows.length : end);
   const items: OcrLineItem[] = [];
   let pending = '';
-  for (const { line, amounts, label } of body) {
+  for (const row of body) {
+    const { line, amounts } = row;
+    const label = soldAsPromo(row) ? null : row.label;
     const money = amounts.filter((a) => a.money);
     if (label || findDate(line.text) || /\b(telp|phone|npwp|fax|jl|jalan|kasir|cashier|struk|nota|no|spbu|harga|volume|shift|pompa)\b/i.test(line.text)) { pending = ''; continue; }
     if (!money.length) {
@@ -497,11 +508,25 @@ export function parseReceipt(passes: ReceiptLine[][], now = new Date()): Receipt
     pick((r) => r.rows.filter((x) => x.label === label).map(last).find((v) => v > 0 && v <= max)) ?? 0;
 
   // Daftar barang yang jumlahnya cocok dengan subtotal atau total lebih dipercaya
-  const subtotalSeen = money('subtotal', total * 2 || Infinity);
+  const subtotal = money('subtotal', total * 2 || Infinity);
   const goods = (list: OcrLineItem[]) => list.reduce((n, i) => n + i.price, 0);
-  const items = (reads.find((r) => r.items.length && [total, subtotalSeen].includes(goods(r.items))) ?? reads.find((r) => r.items.length))?.items ?? [];
+  const items = (reads.find((r) => r.items.length && [total, subtotal].includes(goods(r.items))) ?? reads.find((r) => r.items.length))?.items ?? [];
+  const discounts = pick((r) => { const list = readDiscounts(r.rows); return list.length ? list : null; }) ?? [];
   // Barang yang lebih mahal dari seluruh belanjaan pasti salah baca
-  const kept = items.filter((i) => !total || i.price <= Math.max(total, subtotalSeen)).map((i) => ({ ...i, name: tidyCase(i.name) }));
+  const ceiling = Math.max(total, subtotal) + discounts.reduce((n, d) => n + d.amount, 0);
+  const settled = settleReceipt({
+    lines: items.filter((i) => !total || i.price <= ceiling).map((i) => ({ ...i, name: tidyCase(i.name) })),
+    discounts,
+    discount: 0,
+    tax: money('tax', total * 0.3),
+    service: money('service', total * 0.3),
+    subtotal,
+    // Uang tunai dan kembaliannya sudah ikut menentukan totalnya di atas
+    total,
+    cash: 0,
+    change: 0,
+  });
+  const kept = settled.items;
 
   const text = passes.map((lines) => lines.map((l) => l.text).join('\n')).join('\n');
   const brand = pick((r) => findBrand(r.rows.filter((x) => x.line.conf > 40).map((x) => x.line)));
@@ -538,9 +563,8 @@ export function parseReceipt(passes: ReceiptLine[][], now = new Date()): Receipt
     district: normalizeDistrict(address || merchant),
     date: date ?? today,
     time: time ?? (date && date !== today ? '12:00' : clock),
-    subtotal: subtotalSeen || total,
-    tax: money('tax', total * 0.3),
-    discount: money('discount', total * 5),
+    tax: settled.tax,
+    discount: settled.discount,
     total,
     paymentMethod,
     category,

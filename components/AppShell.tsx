@@ -16,16 +16,18 @@ import { ProfileView } from './ProfileView';
 import { GoogleButton } from './GoogleButton';
 import { CapyDialog } from './CapyDialog';
 import { Ikon, categoryStyle, type IkonName } from './Ikon';
+import { AccountSheet } from './AccountSheet';
+import { ShortageSheet, type ShortageAnswer } from './ShortageSheet';
 import { SuccessDialog, type SavedRecord } from './SuccessDialog';
-import { TransactionModal } from './TransactionModal';
+import { TransactionModal, type TransferDraft } from './TransactionModal';
 import { DaySheet, TransactionDetail } from './TransactionSheets';
 import { Doodles, LogoMark, Mascot, type MascotPose } from './Mascot';
 import { IconButton, Segmented, btnPrimary, linkButton } from './ui';
 import { useCapyChoice } from '@/lib/capy';
-import { transferLabel } from '@/lib/accounts';
+import { accountBalances, findShortage, transferLabel, type Shortage } from '@/lib/accounts';
 import { primeCheer } from '@/lib/cheer';
-import { filterByPeriod } from '@/lib/finance-utils';
-import type { AppTab, PeriodFilter, TransactionItem, TransferItem } from '@/lib/types';
+import { filterByPeriod, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import type { AccountItem, AppTab, PeriodFilter, TransactionItem, TransferItem } from '@/lib/types';
 
 interface NavItem {
   id: AppTab;
@@ -114,6 +116,7 @@ export function AppShell() {
     addGoal,
     updateGoalAmount,
     deleteGoal,
+    saveAccount,
     saveTransfer,
     deleteTransfer,
     demo,
@@ -132,12 +135,14 @@ export function AppShell() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [transfer, setTransfer] = useState<TransferItem | { from?: string } | null>(null);
+  const [transfer, setTransfer] = useState<TransferItem | TransferDraft | null>(null);
   const [accountChoice, setAccountChoice] = useState('all');
   const [resetOpen, setResetOpen] = useState(false);
   const [saved, setSaved] = useState<SavedRecord | null>(null);
   const [dayOpen, setDayOpen] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [shortage, setShortage] = useState<{ info: Shortage; answer: (choice: ShortageAnswer) => void } | null>(null);
+  const [fixing, setFixing] = useState<{ account: AccountItem; balance: number } | null>(null);
   const [capyOpen, setCapyOpen] = useState(false);
   const capyChoice = useCapyChoice();
   const detailTx = detailId ? transactions.find((t) => t.id === detailId) : undefined;
@@ -207,27 +212,68 @@ export function AppShell() {
   };
 
   /** Tanpa data: transfer baru */
-  const handleOpenTransfer = (next: TransferItem | { from?: string } = {}) => {
+  const handleOpenTransfer = (next: TransferItem | TransferDraft = {}) => {
     if (!('id' in next)) handleOpenAdd();
     setEditingTx(null);
     setTransfer(next);
     setModalOpen(true);
   };
 
-  const handleSaveTransfer = (data: TransferInput, editingId?: string) => {
+  /**
+   * Bertanya dulu bila saldonya tidak cukup. null: pengguna kembali ke form, jadi tidak ada yang
+   * disimpan. `cover` mencatat transfer penutupnya setelah catatannya sendiri berhasil disimpan.
+   */
+  const settleShortage = async (
+    spend: { accountId?: string; to?: string; amount: number; date: string; time: string; purpose: string },
+    editingId?: string
+  ): Promise<{ note: string; cover: () => void } | null> => {
+    const info = findShortage(wealth, transactions, spend, getTodayDateStr(), editingId);
+    if (!info) return { note: '', cover: () => {} };
+    const choice = await new Promise<ShortageAnswer>((answer) => setShortage({ info, answer }));
+    setShortage(null);
+    if (choice === 'fix') {
+      const now = accountBalances(wealth, transactions, getTodayDateStr()).get(info.account.id) ?? 0;
+      setFixing({ account: info.account, balance: now });
+    }
+    if (choice === 'fix' || !choice) return null;
+    if (choice === 'debt') {
+      const minus = formatRupiah(spend.amount - info.balance);
+      return { note: `Saldo ${info.account.name} minus ${minus}, dihitung utang`, cover: () => {} };
+    }
+    const source = info.sources.find((a) => a.account.id === choice.from)!.account;
+    return {
+      note: `${formatRupiah(info.short)} diambil dari ${source.name}`,
+      cover: () =>
+        saveTransfer({
+          from: source.id,
+          to: info.account.id,
+          amount: info.short,
+          date: spend.date,
+          time: spend.time,
+          notes: `Menutup kekurangan saldo untuk ${spend.purpose}`,
+        }),
+    };
+  };
+
+  const handleSaveTransfer = async (data: TransferInput, editingId?: string) => {
     primeCheer();
+    const target = wealth.accounts.find((a) => a.id === data.to)?.name ?? 'transfer';
+    const settled = await settleShortage({ ...data, accountId: data.from, purpose: `transfer ke ${target}` }, editingId);
+    if (!settled) return false;
     saveTransfer(data, editingId);
+    settled.cover();
     if (editingId) {
-      showToast('Perubahan transfer berhasil disimpan.');
-      return;
+      showToast(settled.note || 'Perubahan transfer berhasil disimpan.');
+      return true;
     }
     setSaved({
       icon: 'transfer',
       title: transferLabel(data, wealth.accounts),
       amount: data.amount,
       type: 'transfer',
-      note: data.notes || 'Transfer antar akun',
+      note: settled.note || data.notes || 'Transfer antar akun',
     });
+    return true;
   };
 
   const handleDeleteTransfer = (id: string) => {
@@ -245,31 +291,32 @@ export function AppShell() {
     setModalOpen(true);
   };
 
-  const saveNew = async (data: Omit<TransactionItem, 'id' | 'ownerId'>, photo?: PhotoChange) => {
+  /** false: pengguna kembali ke form dan belum ada yang disimpan. */
+  const handleSaveTx = async (
+    data: Omit<TransactionItem, 'id' | 'ownerId'>,
+    photo?: PhotoChange,
+    editingId?: string
+  ): Promise<boolean> => {
     primeCheer();
-    await addTransaction(data, photo);
-    setSaved({
-      icon: categoryStyle(data.category).icon,
-      title: data.merchant,
-      amount: data.amount,
-      type: data.type,
-      note: data.location,
-    });
+    const settled =
+      data.type === 'expense' ? await settleShortage({ ...data, purpose: data.merchant }, editingId) : { note: '', cover: () => {} };
+    if (!settled) return false;
+    if (editingId) await updateTransaction(editingId, data, photo);
+    else await addTransaction(data, photo);
+    settled.cover();
+    if (editingId) showToast(settled.note || 'Perubahan transaksi berhasil disimpan.');
+    else {
+      setSaved({
+        icon: categoryStyle(data.category).icon,
+        title: data.merchant,
+        amount: data.amount,
+        type: data.type,
+        note: settled.note || data.location,
+      });
+    }
+    return true;
   };
   const closeSaved = useCallback(() => setSaved(null), []);
-
-  const handleSaveModal = async (
-    data: Omit<TransactionItem, 'id' | 'ownerId'>,
-    editingId?: string,
-    photo?: PhotoChange
-  ) => {
-    if (editingId) {
-      await updateTransaction(editingId, data, photo);
-      showToast('Perubahan transaksi berhasil disimpan.');
-    } else {
-      await saveNew(data, photo);
-    }
-  };
 
   /** Kegagalan jaringan diberitahukan, bukan hilang diam-diam. */
   const attempt = async (job: Promise<unknown>, done: string) => {
@@ -622,7 +669,7 @@ export function AppShell() {
 
               {activeTab === 'ocr' && (
                 <OcrScannerView
-                  onSaveTransaction={saveNew}
+                  onSaveTransaction={handleSaveTx}
                 />
               )}
 
@@ -655,7 +702,7 @@ export function AppShell() {
 
               {activeTab === 'accounts' && (
                 <AccountsView
-                  onTransfer={(from) => handleOpenTransfer({ from })}
+                  onTransfer={handleOpenTransfer}
                   onEditTransfer={handleOpenTransfer}
                   onShowTransactions={(id) => {
                     setAccountChoice(id);
@@ -716,7 +763,7 @@ export function AppShell() {
           setModalOpen(false);
           setEditingTx(null);
         }}
-        onSave={handleSaveModal}
+        onSave={handleSaveTx}
         onSaveTransfer={handleSaveTransfer}
         onAddAccount={() => {
           setModalOpen(false);
@@ -739,6 +786,18 @@ export function AppShell() {
           onClose={() => setDetailId(null)}
           onEdit={handleOpenEdit}
           onDelete={handleDeleteTx}
+        />
+      )}
+      {shortage && <ShortageSheet shortage={shortage.info} onAnswer={shortage.answer} />}
+      {fixing && (
+        <AccountSheet
+          account={fixing.account}
+          balance={fixing.balance}
+          onSave={(input) => {
+            saveAccount(input, fixing.account.id);
+            showToast(`Saldo ${input.name} sudah dibetulkan. Simpan lagi catatannya.`);
+          }}
+          onClose={() => setFixing(null)}
         />
       )}
       {(capyChoice === null || capyOpen) && (

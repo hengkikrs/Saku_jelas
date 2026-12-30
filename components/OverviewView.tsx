@@ -12,7 +12,7 @@ import {
   getCurrentMonthKey,
   getTodayDateStr,
 } from '@/lib/finance-utils';
-import { accountBalances } from '@/lib/accounts';
+import { accountBalances, overdraftOf } from '@/lib/accounts';
 import type { AppTab, BudgetItem, TransactionItem, WealthData } from '@/lib/types';
 import { CashflowChart } from './CashflowChart';
 import { CategoryDonut } from './CategoryDonut';
@@ -135,6 +135,7 @@ export function OverviewView({
     [wealth, allTransactions]
   );
   const totalBalance = [...balances.values()].reduce((sum, v) => sum + v, 0);
+  const overdrawn = wealth.accounts.filter((a) => balances.get(a.id)! < 0);
   // Tiga kotak: akun utama lalu yang saldonya terbesar
   const [mainAccount, ...others] = wealth.accounts;
   const shownAccounts = [mainAccount, ...others.sort((a, b) => balances.get(b.id)! - balances.get(a.id)!)].slice(0, 3);
@@ -248,6 +249,15 @@ export function OverviewView({
                 </button>
               }
             />
+            {overdrawn.length > 0 && (
+              <p className="mt-3 rounded-xl bg-out-soft px-3.5 py-2.5 text-sm text-out">
+                Saldo {overdrawn.map((a) => a.name).join(', ')} minus {formatRupiah(overdraftOf(balances))}, jadi dihitung
+                sebagai utang.{' '}
+                <button type="button" onClick={() => onNavigate('accounts')} className={linkButton}>
+                  Lihat akun
+                </button>
+              </p>
+            )}
             <ul className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {shownAccounts.map((a) => {
                 const balance = balances.get(a.id) ?? 0;

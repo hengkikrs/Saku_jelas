@@ -15,26 +15,36 @@ import {
   type TransferItem,
 } from '@/lib/types';
 import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountOf } from '@/lib/accounts';
-import { getTodayDateStr } from '@/lib/finance-utils';
+import { digitsOnly, getTodayDateStr, groupDigits } from '@/lib/finance-utils';
+import { readItems, writeItems } from '@/lib/receipt-sums';
 import { AccountSelect } from './AccountSelect';
+import { ItemsEditor } from './ItemsEditor';
 import { PhotoField } from './Photo';
 import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
 import { hasOpenSheet } from './Sheet';
 import { useStore, type PhotoChange, type TransferInput } from './StoreProvider';
 import { IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
 
+/** Isian awal untuk transfer baru */
+export interface TransferDraft {
+  from?: string;
+  to?: string;
+  amount?: number;
+}
+
 interface TransactionModalProps {
   open: boolean;
   editing: TransactionItem | null;
   /** Form dibuka untuk transfer: yang sedang diubah, atau akun asal transfer baru */
-  transfer: TransferItem | { from?: string } | null;
+  transfer: TransferItem | TransferDraft | null;
   onClose: () => void;
   onSave: (
     data: Omit<TransactionItem, 'id' | 'ownerId'>,
-    editingId?: string,
-    photo?: PhotoChange
-  ) => Promise<void>;
-  onSaveTransfer: (data: TransferInput, editingId?: string) => void;
+    photo?: PhotoChange,
+    editingId?: string
+  ) => Promise<boolean>;
+  /** Keduanya menghasilkan false bila pengguna memilih kembali ke form */
+  onSaveTransfer: (data: TransferInput, editingId?: string) => Promise<boolean>;
   onAddAccount: () => void;
 }
 
@@ -57,13 +67,15 @@ function TransactionModalInner({
   // Yang diubah tidak bisa berganti menjadi transfer, dan sebaliknya
   const [isTransfer, setIsTransfer] = useState(Boolean(transfer));
   const [accountId, setAccountId] = useState(() => accountOf(editing ?? {}, accounts)?.id ?? MAIN_ACCOUNT);
-  const [from, setFrom] = useState(transfer?.from ?? accounts[0].id);
-  const [to, setTo] = useState(editingTransfer?.to ?? accounts.find((a) => a.id !== from)?.id ?? '');
+  const [from, setFrom] = useState(
+    transfer?.from ?? accounts.find((a) => a.id !== transfer?.to)?.id ?? accounts[0].id
+  );
+  const [to, setTo] = useState(transfer?.to ?? accounts.find((a) => a.id !== from)?.id ?? '');
   const now = new Date();
   const [type, setType] = useState<TransactionType>(editing?.type ?? 'expense');
   const [title, setTitle] = useState(editing?.title ?? '');
   const [merchant, setMerchant] = useState(editing?.merchant ?? '');
-  const [amount, setAmount] = useState(past ? String(past.amount) : '');
+  const [amount, setAmount] = useState(String(past?.amount ?? transfer?.amount ?? ''));
   const [category, setCategory] = useState<Category>(
     editing?.category ?? 'Makanan & Minuman'
   );
@@ -79,6 +91,10 @@ function TransactionModalInner({
       `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
   );
   const [notes, setNotes] = useState(past?.notes ?? '');
+  // Rincian lama yang tidak terbaca sebagai daftar dibiarkan apa adanya
+  const [items, setItems] = useState(() =>
+    editing && (editing.itemsSummary || editing.receiptSource === 'ocr') ? readItems(editing.itemsSummary || '') : null
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -137,14 +153,17 @@ function TransactionModalInner({
     }
 
     if (isTransfer) {
-      onSaveTransfer({ from, to, amount: parsedAmount, date, time, notes: notes.trim() }, editingTransfer?.id);
-      onClose();
+      const done = await onSaveTransfer(
+        { from, to, amount: parsedAmount, date, time, notes: notes.trim() },
+        editingTransfer?.id
+      );
+      if (done) onClose();
       return;
     }
 
     setSaving(true);
     try {
-      await onSave(
+      const done = await onSave(
         {
           type,
           title: title.trim(),
@@ -158,12 +177,12 @@ function TransactionModalInner({
           time,
           notes: notes.trim(),
           receiptSource: editing?.receiptSource ?? 'manual',
-          itemsSummary: editing?.itemsSummary ?? '',
+          itemsSummary: items ? writeItems(items) : (editing?.itemsSummary ?? ''),
         },
-        editing?.id,
-        photo
+        photo,
+        editing?.id
       );
-      onClose();
+      if (done) onClose();
     } catch (err) {
       setError(
         err instanceof Error
@@ -268,8 +287,8 @@ function TransactionModalInner({
                     type="text"
                     inputMode="numeric"
                     autoFocus={!editing}
-                    value={amount ? Number(amount).toLocaleString('id-ID') : ''}
-                    onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))}
+                    value={groupDigits(amount)}
+                    onChange={(e) => setAmount(digitsOnly(e.target.value))}
                     placeholder="0"
                     className="w-full min-w-0 bg-transparent font-display text-3xl font-semibold text-ink placeholder:text-ink-3/60 focus:outline-none"
                     required
@@ -385,6 +404,15 @@ function TransactionModalInner({
               />
 
               <PlaceFields value={place} onChange={setPlace} auto={!editing} />
+
+              {items && type === 'expense' && (
+                <ItemsEditor
+                  value={items}
+                  onChange={setItems}
+                  total={Number(amount)}
+                  onTotalChange={(next) => setAmount(String(next))}
+                />
+              )}
 
               <PhotoField value={photo} onChange={setPhoto} transactionId={editing?.id} />
               </>

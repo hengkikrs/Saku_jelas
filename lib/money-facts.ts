@@ -1,6 +1,8 @@
+import { accountBalances, overdraftOf } from './accounts';
 import { computeBudgetOverview, getMonthKey } from './finance-utils';
 import { NO_REGION, regionOf } from './geo';
 import { wealthValueAt } from './insights';
+import { readItems } from './receipt-sums';
 import { readFacts, type FactKey, type MoneyFacts } from './money-type';
 import {
   EXPENSE_CATEGORIES,
@@ -88,7 +90,7 @@ export function collectFacts({ transactions, budgets, goals, wealth }: MoneyReco
   const dated = goals.filter((g) => g.deadline);
   const value = (kind: 'asset' | 'debt') =>
     wealth.items.filter((i) => i.kind === kind).map((i) => wealthValueAt(i, today)).filter((v) => v > 0);
-  const debts = value('debt').reduce((n, v) => n + v, 0);
+  const debts = value('debt').reduce((n, v) => n + v, 0) + overdraftOf(accountBalances(wealth, transactions, today));
 
   const numbers: Record<FactKey, number | null> = {
     days,
@@ -117,7 +119,7 @@ export function collectFacts({ transactions, budgets, goals, wealth }: MoneyReco
     regions: regions.size,
     bills: expenses.filter((t) => t.category === 'Tempat Tinggal' || t.category === 'Tagihan & Utilitas').length / months,
     methods: new Set(expenses.map((t) => t.paymentMethod)).size,
-    promos: expenses.filter(aboutShop(PROMO)).length,
+    promos: expenses.filter((t) => aboutShop(PROMO)(t) || (readItems(t.itemsSummary)?.discount ?? 0) > 0).length,
     family: share(of(about(FAMILY)), expense),
     giving: share(of(aboutShop(GIVING)), expense),
     givingTimes: expenses.filter(aboutShop(GIVING)).length / months,

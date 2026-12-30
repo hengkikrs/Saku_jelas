@@ -83,5 +83,18 @@ test('harga satuan dijadikan harga baris hanya bila jumlahnya cocok', () => {
   const prices = (patch: object) => readAiReceipt({ ...base, ...patch }, now)!.items.map((i) => i.price);
   assert.deepEqual(prices({ items }), [7000, 5500]);
   assert.deepEqual(prices({ items, subtotal: 9000 }), [3500, 5500]);
-  assert.deepEqual(prices({ items, subtotal: 30000 }), [3500, 5500]);
+  // Subtotalnya salah baca, tetapi totalnya membuktikan harga barisnya
+  assert.deepEqual(prices({ items, subtotal: 30000 }), [7000, 5500]);
+  assert.deepEqual(prices({ items, subtotal: 30000, total: 30000, cash: 0, change: 0 }), [3500, 5500]);
+});
+
+test('baris diskon dari AI tidak menjadi barang', () => {
+  const items = [...base.items, { name: 'DISC ITEM', qty: 1, price: -1000 }, { name: 'Voucher', qty: 1, price: '(500)' }];
+  const old = readAiReceipt({ ...base, items, discount: 1500, total: 11000, cash: 0, change: 0 }, now)!;
+  assert.deepEqual([old.items.map((i) => i.price), old.discount, old.total, old.confidence], [[7000, 5500], 1500, 11000, 'tinggi']);
+  const discounts = [{ name: 'DISC ITEM', amount: 1000 }, { name: 'Voucher', amount: '-500' }, null, { amount: 'x' }];
+  const next = readAiReceipt({ ...base, discounts, total: 11000, cash: 0, change: 0 }, now)!;
+  assert.deepEqual([next.items.length, next.discount, next.total, next.title], [2, 1500, 11000, 'Indomie Goreng & Teh Botol']);
+  // "-" di belakang koma adalah cara menulis harga, bukan minus
+  assert.deepEqual(readAiReceipt({ ...base, items: [{ name: 'Teh', qty: 1, price: 'Rp12.500,-' }] }, now)!.items.map((i) => i.price), [12500]);
 });
