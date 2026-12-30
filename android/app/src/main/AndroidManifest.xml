@@ -9,6 +9,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ikon"
         android:label="CuanChill"
+        android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
         android:roundIcon="@mipmap/ikon_bulat"
         android:theme="@style/Aplikasi">
 
@@ -55,6 +56,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${situs}" />
             </intent-filter>
+        </activity>
+
+        <!-- Wajib ada: LauncherActivity menyalakannya setiap kali dibuka, dan aplikasi langsung tertutup tanpanya.
+             Membuka setelan situs di Chrome, karena datanya disimpan di sana. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:exported="false">
+            <meta-data
+                android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL"
+                android:value="@string/alamat" />
         </activity>
 
         <!-- Mengantar gambar pembuka ke Chrome -->
