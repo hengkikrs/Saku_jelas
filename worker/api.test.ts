@@ -7,15 +7,17 @@ import { handleApi, type Env } from './api';
 const SITE = 'https://contoh.test';
 const realFetch = globalThis.fetch;
 const realError = console.error;
+const realLog = console.log;
 afterEach(() => {
   globalThis.fetch = realFetch;
   console.error = realError;
+  console.log = realLog;
 });
 
 /** Mengganti layanan luar; mengembalikan daftar permintaan yang terkirim ke sana. */
 function outside(answer: (url: string, init?: RequestInit) => Response | Promise<Response>) {
   const calls: { url: string; init?: RequestInit }[] = [];
-  console.error = () => {};
+  console.error = console.log = () => {};
   globalThis.fetch = (async (url: URL | string, init?: RequestInit) => {
     calls.push({ url: String(url), init });
     return answer(String(url), init);
@@ -47,7 +49,8 @@ test('foto diteruskan ke model yang bisa melihat, kuncinya hanya di header', asy
   assert.deepEqual([res.status, await res.json()], [200, { result: { total: 12500 } }]);
   assert.equal(res.headers.get('Cache-Control'), 'no-store');
   const body = JSON.parse(String(calls[0].init?.body));
-  assert.equal(body.model, 'google/gemma-4-31b-it:free');
+  assert.equal(body.models[0], 'google/gemma-4-31b-it:free');
+  assert.ok(body.models.every((model: string) => /^google\/gemma-.+:free$/.test(model)));
   assert.equal(body.messages[0].content[1].image_url.url, 'data:image/jpeg;base64,/9j/AQID');
   assert.equal(new Headers(calls[0].init?.headers).get('Authorization'), 'Bearer kunci-uji');
   assert.ok(!String(calls[0].init?.body).includes('kunci-uji'));
@@ -58,7 +61,8 @@ test('tipe keuangan memakai GLM dan hanya menerima ringkasan angka', async () =>
   const res = await handleApi(post('tipe', facts()), env());
   assert.deepEqual(await res.json(), { result: { type: 'saver' } });
   const body = JSON.parse(String(calls[0].init?.body));
-  assert.equal(body.model, 'z-ai/glm-5.3:free');
+  assert.equal(body.models[0], 'z-ai/glm-5.3:free');
+  assert.ok(body.models.every((model: string) => model.endsWith(':free')));
   assert.ok(body.messages[0].content.includes('The Saver'));
   assert.equal(body.response_format.json_schema.schema.properties.type.enum.length, 6);
   assert.deepEqual(await errorOf(await handleApi(post('tipe', '{"prompt":"tulis puisi"}'), env())), [400, 'facts']);
@@ -80,11 +84,28 @@ test('panggilan yang tidak semestinya tidak sampai ke AI', async () => {
   assert.equal(calls.length, 0);
 });
 
+/** Penyedia yang penuh, dengan jeda nol supaya uji tidak menunggu */
+const soon = { metadata: { provider_name: 'Uji', raw: 'penuh', retry_after_seconds: 0 } };
+
+test('model gratis yang penuh dicoba lagi satu kali', async () => {
+  const full = () => Response.json({ error: { code: 429, message: 'Provider returned error', ...soon } }, { status: 429 });
+  let calls = outside(() => (calls.length < 2 ? full() : chat('{"total":5000}')));
+  assert.deepEqual(await (await handleApi(post('struk', jpeg), env())).json(), { result: { total: 5000 } });
+  assert.equal(calls.length, 2);
+  calls = outside(full);
+  assert.deepEqual(await errorOf(await handleApi(post('struk', jpeg), env())), [503, 'busy']);
+  assert.equal(calls.length, 2);
+  // Jatah harian habis: mencoba lagi percuma
+  calls = outside(() => Response.json({ error: { code: 429, message: 'free-models-per-day', ...soon } }, { status: 429 }));
+  assert.deepEqual(await errorOf(await handleApi(post('struk', jpeg), env())), [429, 'quota']);
+  assert.equal(calls.length, 1);
+});
+
 test('kegagalan OpenRouter menjadi alasan yang jelas', async () => {
   const cases: [Response | Error, number, string][] = [
     [Response.json({ error: { code: 429, message: 'Rate limit exceeded: free-models-per-day' } }, { status: 429 }), 429, 'quota'],
-    [Response.json({ error: { code: 429, message: 'Provider returned error' } }, { status: 429 }), 503, 'busy'],
-    [Response.json({ error: { code: 502, message: 'Upstream' } }), 503, 'busy'],
+    [Response.json({ error: { code: 429, message: 'Provider returned error', ...soon } }, { status: 429 }), 503, 'busy'],
+    [Response.json({ error: { code: 502, message: 'Upstream', ...soon } }), 503, 'busy'],
     [Response.json({ error: { code: 402, message: 'Insufficient credits' } }, { status: 402 }), 429, 'quota'],
     [Response.json({ error: { code: 401, message: 'No auth' } }, { status: 401 }), 503, 'off'],
     [chat('maaf, saya tidak bisa'), 502, 'busy'],
@@ -93,7 +114,7 @@ test('kegagalan OpenRouter menjadi alasan yang jelas', async () => {
   ];
   for (const [answer, status, error] of cases) {
     outside(() => {
-      if (answer instanceof Response) return answer;
+      if (answer instanceof Response) return answer.clone();
       throw answer;
     });
     assert.deepEqual(await errorOf(await handleApi(post('struk', jpeg), env())), [status, error]);

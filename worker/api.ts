@@ -61,34 +61,64 @@ function parseJson(text: string): unknown {
   }
 }
 
+interface ModelError {
+  code?: number;
+  message?: string;
+  /** Asal galatnya: penyedia model, pesan aslinya, dan jeda yang ia minta */
+  metadata?: { provider_name?: string; raw?: unknown; retry_after_seconds?: number };
+}
+interface ModelAnswer {
+  /** Model yang akhirnya menjawab, bisa cadangannya */
+  model?: string;
+  choices?: { message?: { content?: string | null } }[];
+  error?: ModelError;
+}
+
+/**
+ * Dicoba lagi sekali saja: kepadatan yang tidak reda dalam beberapa detik biasanya bertahan lama,
+ * dan aplikasi punya cara sendiri untuk melanjutkan. Dalam detik.
+ */
+const TRIES = 2;
+const USUAL_WAIT = 3;
+const MAX_WAIT = 6;
+
 async function askModel(body: object, key: string): Promise<Response> {
-  let status = 0;
-  let answer: { choices?: { message?: { content?: string | null } }[]; error?: { code?: number; message?: string } } | null;
-  try {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(PATIENCE),
-    });
-    status = res.status;
-    answer = await res.json();
-  } catch (err) {
-    console.error('openrouter', status, err instanceof Error ? err.name : 'gagal');
-    return fail(504, 'busy');
-  }
-  // Galat dari penyedia model bisa datang di dalam jawaban berstatus 200
-  const problem = answer?.error;
-  if (problem || status !== 200) {
+  const deadline = Date.now() + PATIENCE;
+  for (let attempt = 1; ; attempt++) {
+    let status = 0;
+    let answer: ModelAnswer | null;
+    try {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+      });
+      status = res.status;
+      answer = await res.json();
+    } catch (err) {
+      console.error('openrouter', status, err instanceof Error ? err.name : 'gagal');
+      return fail(504, 'busy');
+    }
+    // Galat dari penyedia model bisa datang di dalam jawaban berstatus 200
+    const problem = answer?.error;
+    if (!problem && status === 200) {
+      console.log('openrouter', answer?.model, `percobaan ${attempt}`);
+      const result = parseJson(answer?.choices?.[0]?.message?.content ?? '');
+      return typeof result === 'object' && result !== null ? reply(200, { result }) : fail(502, 'busy');
+    }
     const code = problem?.code ?? status;
     const message = problem?.message ?? '';
-    console.error('openrouter', status, code, message.slice(0, 200));
+    const { provider_name = '', raw = '', retry_after_seconds } = problem?.metadata ?? {};
+    console.error('openrouter', status, code, `${message} | ${provider_name} | ${JSON.stringify(raw)}`.slice(0, 400));
     if (code === 402 || /per-day/i.test(message)) return fail(429, 'quota');
     if (code === 401) return fail(503, 'off');
-    return fail(503, 'busy');
+    // Penyedia gratis yang penuh biasanya longgar lagi dalam hitungan detik
+    const crowded = code === 429 || code === 502 || code === 503;
+    const wait = Math.min(retry_after_seconds ?? USUAL_WAIT, MAX_WAIT) * 1000;
+    if (!crowded || attempt >= TRIES || Date.now() + wait >= deadline) return fail(503, 'busy');
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
-  const result = parseJson(answer?.choices?.[0]?.message?.content ?? '');
-  return typeof result === 'object' && result !== null ? reply(200, { result }) : fail(502, 'busy');
 }
 
 /** Membuka tautan pendek Google Maps. Hanya tujuan pengalihannya yang dibaca, halamannya tidak diambil. */

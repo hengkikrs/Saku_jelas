@@ -3,10 +3,14 @@ import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from '../lib/types';
 
 /** Dua pekerjaan yang boleh diminta; perintahnya ditulis di sini, bukan dikirim dari browser. */
 
-/** Bisa melihat gambar. Dipakai membaca struk. */
-const VISION_MODEL = 'google/gemma-4-31b-it:free';
-/** Hanya teks. Dipakai menilai tipe keuangan dan memberi saran. */
-const TEXT_MODEL = 'z-ai/glm-5.3:free';
+/**
+ * Dicoba berurutan oleh OpenRouter. Kapasitas model gratis dipakai bersama banyak orang,
+ * jadi yang pertama sering penuh. Semuanya harus berakhiran `:free` supaya tidak ditagih.
+ * Foto hanya boleh ke Gemma: penyedianya (Google) yang disebut di layar pindai.
+ */
+const VISION_MODELS = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free'];
+/** Menilai tipe keuangan dan memberi saran; yang dikirim hanya angka ringkasan. */
+const TEXT_MODELS = ['z-ai/glm-5.3:free', ...VISION_MODELS];
 
 const RECEIPT_PROMPT = `Read the shopping receipt or payment proof in this photo. It is usually Indonesian (rupiah, prices like 12.500 or 12,500 mean twelve thousand five hundred).
 
@@ -38,7 +42,7 @@ Rules:
 /** Body permintaan ke OpenRouter untuk satu foto. */
 export function receiptRequest(jpegBase64: string) {
   return {
-    model: VISION_MODEL,
+    models: VISION_MODELS,
     messages: [
       {
         role: 'user',
@@ -101,7 +105,7 @@ ATURAN
 
   const id = { type: 'string', enum: candidates.map((t) => t.id) };
   return {
-    model: TEXT_MODEL,
+    models: TEXT_MODELS,
     messages: [{ role: 'user', content: prompt }],
     response_format: {
       type: 'json_schema',
