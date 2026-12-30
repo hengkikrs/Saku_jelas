@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.cuanchill.app",
+      "sha256_cert_fingerprints": [
+        "44:45:30:AC:A3:72:92:F7:2C:AB:66:6D:BC:9F:67:B0:A5:C3:80:ED:4F:BB:CA:D7:AC:C8:2B:80:87:F5:14:0C"
+      ]
+    }
+  }
+]

@@ -1,0 +1,7 @@
+.gradle/
+build/
+local.properties
+# Kunci tanda tangan: jangan pernah masuk repo
+kunci.properties
+*.jks
+*.keystore

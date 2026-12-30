@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sama dengan warna brand, surface, canvas, dan latar logo di app/globals.css -->
+<resources>
+    <color name="kepala">#365872</color>
+    <color name="kartu">#FFFBF2</color>
+    <color name="kertas">#F6EFE2</color>
+    <color name="latar_ikon">#A9C8AC</color>
+</resources>

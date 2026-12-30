@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Aplikasi" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:windowBackground">@color/kertas</item>
+        <item name="android:statusBarColor">@color/kepala</item>
+        <item name="android:navigationBarColor">@color/kertas</item>
+    </style>
+</resources>

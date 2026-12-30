@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Fredoka, Nunito } from 'next/font/google';
 // Di sini, bukan di berkas petanya: Next.js menahan seluruh halaman, termasuk ketikan di form,
 // selama CSS yang dimuat belakangan masih diunduh.
@@ -36,6 +36,9 @@ export const metadata: Metadata = {
       'Aplikasi catatan keuangan pribadi yang lengkap dengan peta pengeluaran interaktif (heatmap), anggaran, laporan visual, dan pemindai struk OCR otomatis.',
   },
 };
+
+/** Warna bilah status HP; AppShell menggantinya saat mode gelap. */
+export const viewport: Viewport = { themeColor: '#365872' };
 
 export default function RootLayout({
   children,

@@ -108,6 +108,12 @@ function Wordmark({ className = '' }: { className?: string }) {
   );
 }
 
+/** Bilah status HP mengikuti warna kepala halaman, juga di mode gelap. */
+const paintStatusBar = () =>
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--brand').trim());
+
 export function AppShell() {
   const { user, authReady, authError, clearAuthError } = useFirebaseAuth();
   const {
@@ -166,6 +172,7 @@ export function AppShell() {
       const saved = window.localStorage.getItem('sakujelas_theme');
       if (saved === 'dark') {
         document.documentElement.classList.add('dark');
+        paintStatusBar();
         raf = window.requestAnimationFrame(() => {
           setDarkMode(true);
         });
@@ -178,10 +185,18 @@ export function AppShell() {
     };
   }, []);
 
+  useEffect(() => {
+    // Berkasnya hanya ada di build Cloudflare. Ditunda supaya tidak berebut jaringan dengan halaman ini.
+    if (process.env.NODE_ENV !== 'production' || !('serviceWorker' in navigator)) return;
+    const timer = window.setTimeout(() => navigator.serviceWorker.register('/sw.js').catch(() => {}), 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   const toggleTheme = () => {
     setDarkMode((prev) => {
       const next = !prev;
       document.documentElement.classList.toggle('dark', next);
+      paintStatusBar();
       try {
         window.localStorage.setItem('sakujelas_theme', next ? 'dark' : 'light');
       } catch {

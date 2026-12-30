@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Situs yang dibuka aplikasi. Sidik kunci tanda tangannya harus tercatat di /.well-known/assetlinks.json situs ini.
+def situs = 'cuanchill.pages.dev'
+
+// android/kunci.properties: berkas, sandi, alias. Tanpa berkas itu, APK rilis tidak ditandatangani.
+def kunci = new Properties()
+def berkasKunci = rootProject.file('kunci.properties')
+if (berkasKunci.exists()) berkasKunci.withInputStream { kunci.load(it) }
+
+android {
+    namespace 'com.cuanchill.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.cuanchill.app'
+        minSdk 24
+        targetSdk 36
+        // Naikkan keduanya setiap membagikan APK baru
+        versionCode 1
+        versionName '1.0'
+        manifestPlaceholders = [situs: situs]
+        resValue 'string', 'alamat', "https://${situs}/"
+        resValue 'string', 'pernyataan_situs',
+            """[{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "web", "site": "https://${situs}"}}]""".replace('"', '\\"')
+        resValue 'string', 'penyedia_berkas', 'com.cuanchill.app.berkas'
+    }
+
+    signingConfigs {
+        if (!kunci.isEmpty()) {
+            rilis {
+                storeFile rootProject.file(kunci.berkas)
+                storePassword kunci.sandi
+                keyAlias kunci.alias
+                keyPassword kunci.sandi
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig signingConfigs.findByName('rilis')
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    dependenciesInfo {
+        includeInApk false
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}
