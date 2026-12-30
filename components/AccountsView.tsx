@@ -35,13 +35,15 @@ function CopyNumber({ account }: { account: AccountItem }) {
 export function AccountsView({
   onTransfer,
   onEditTransfer,
+  onDeleteTransfer,
   onShowTransactions,
 }: {
   onTransfer: (draft?: TransferDraft) => void;
   onEditTransfer: (transfer: TransferItem) => void;
+  onDeleteTransfer: (id: string) => void;
   onShowTransactions: (accountId: string) => void;
 }) {
-  const { wealth, transactions, wealthSynced, mode, saveAccount, deleteAccount, deleteTransfer } = useStore();
+  const { wealth, transactions, wealthSynced, mode, saveAccount, deleteAccount } = useStore();
   const [editing, setEditing] = useState<AccountItem | 'new' | null>(null);
   const [removing, setRemoving] = useState<AccountItem | null>(null);
   const balances = useMemo(() => accountBalances(wealth, transactions, getTodayDateStr()), [wealth, transactions]);
@@ -178,7 +180,7 @@ export function AccountsView({
         ) : (
           <ul className="divide-y divide-line border-t border-line">
             {transfers.map((t) => (
-              <TransferRow key={t.id} transfer={t} accounts={accounts} onEdit={onEditTransfer} onDelete={deleteTransfer} />
+              <TransferRow key={t.id} transfer={t} accounts={accounts} onEdit={onEditTransfer} onDelete={onDeleteTransfer} />
             ))}
           </ul>
         )}

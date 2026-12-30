@@ -142,6 +142,21 @@ export function accountBalances(
   return balance;
 }
 
+const PAID_FROM: Record<PaymentMethod, readonly AccountKind[]> = {
+  Tunai: ['cash'],
+  QRIS: ['ewallet', 'bank'],
+  'E-Wallet': ['ewallet', 'bank'],
+  'Transfer Bank': ['bank', 'ewallet'],
+  'Kartu Debit': ['bank'],
+  'Kartu Kredit': ['bank'],
+};
+
+/** Akun yang paling mungkin dipakai membayar: jenisnya cocok, dan sebisanya yang saldonya cukup. */
+export function guessAccount(accounts: AccountItem[], balances: Map<string, number>, method: PaymentMethod, amount: number): AccountItem {
+  const fits = PAID_FROM[method].flatMap((kind) => accounts.filter((a) => a.kind === kind));
+  return fits.find((a) => (balances.get(a.id) ?? 0) >= amount) ?? fits[0] ?? accounts[0];
+}
+
 /** Saldo minus berarti uangnya dipinjam dulu, jadi dihitung sebagai utang sampai saldonya terisi lagi. */
 export const overdraftOf = (balances: Map<string, number>): number =>
   [...balances.values()].reduce((sum, v) => sum + Math.max(0, -v), 0);

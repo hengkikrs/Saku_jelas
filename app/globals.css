@@ -384,6 +384,10 @@
   }
 }
 /* Tombol zoom dan sumber data selalu di atas penanda toko */
+/* Tombol peta tidak boleh menembus kepala halaman atau judul form yang melekat di atasnya */
+.maplibregl-map {
+  isolation: isolate;
+}
 .maplibregl-map .maplibregl-ctrl-top-right,
 .maplibregl-map .maplibregl-ctrl-bottom-left {
   z-index: 100;

@@ -141,13 +141,17 @@ function readLocal(key: string): unknown {
   }
 }
 
-function writeLocal(key: string, value: unknown) {
+/** false bila penyimpanan penuh atau diblokir: perubahannya hanya terlihat sampai halaman ditutup. */
+function writeLocal(key: string, value: unknown): boolean {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // penyimpanan penuh: perubahan tetap terlihat sampai halaman ditutup
+    return false;
   }
 }
+const STORAGE_FULL =
+  'Penyimpanan browser penuh atau diblokir, jadi perubahan ini hilang saat halaman ditutup. Unduh cadangan di halaman Profil.';
 
 function loadList<T>(key: string, fallback: () => T[]): T[] {
   const saved = readLocal(key);
@@ -315,9 +319,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const persistLocal = useCallback(
     (nextTx?: TransactionItem[], nextBudgets?: BudgetItem[], nextGoals?: GoalItem[]) => {
       if (uid) return;
-      if (nextTx) writeLocal(LOCAL_TX_KEY, nextTx);
-      if (nextBudgets) writeLocal(LOCAL_BUDGET_KEY, nextBudgets);
-      if (nextGoals) writeLocal(LOCAL_GOAL_KEY, nextGoals);
+      const saved = [
+        !nextTx || writeLocal(LOCAL_TX_KEY, nextTx),
+        !nextBudgets || writeLocal(LOCAL_BUDGET_KEY, nextBudgets),
+        !nextGoals || writeLocal(LOCAL_GOAL_KEY, nextGoals),
+      ];
+      if (saved.includes(false)) setSyncError(STORAGE_FULL);
     },
     [uid]
   );
@@ -476,6 +483,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, [authReady, uid, user, pushWealth, applyWealth]);
+
+  // Tab lain yang menyimpan harus terlihat di sini; tanpa ini, simpanan berikutnya menimpa catatannya
+  useEffect(() => {
+    if (!authReady) return;
+    const reload = () => {
+      if (uid) {
+        const device = loadWealth(uid);
+        if (device.savedAt > 0) applyWealth(device.wealth);
+        return;
+      }
+      const device = loadDevice();
+      setTransactions(device.transactions);
+      setBudgets(device.budgets);
+      setGoals(device.goals);
+      applyWealth(device.wealth);
+    };
+    const keys = uid ? [wealthKey(uid)] : [LOCAL_TX_KEY, LOCAL_BUDGET_KEY, LOCAL_GOAL_KEY, wealthKey(null)];
+    const onStorage = (e: StorageEvent) => {
+      if (e.key && keys.includes(e.key) && e.newValue !== null) reload();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [authReady, uid, applyWealth]);
 
   /* ---------- Transaksi ---------- */
 
@@ -667,7 +697,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (next: WealthData) => {
       const savedAt = Date.now();
       applyWealth(next);
-      writeLocal(wealthKey(uid), { ...next, savedAt });
+      if (!writeLocal(wealthKey(uid), { ...next, savedAt }) && !uid) setSyncError(STORAGE_FULL);
       if (uid && wealthOnline.current) {
         void pushWealth(uid, next, savedAt).catch(() => {
           setSyncError('Perubahan akun tersimpan di perangkat ini, tetapi belum sampai ke akun Google Anda.');

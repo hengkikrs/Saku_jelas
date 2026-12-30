@@ -17,6 +17,7 @@ import { GoogleButton } from './GoogleButton';
 import { CapyDialog } from './CapyDialog';
 import { Ikon, categoryStyle, type IkonName } from './Ikon';
 import { AccountSheet } from './AccountSheet';
+import { RemovalSheet, askRemoval } from './Sheet';
 import { ShortageSheet, type ShortageAnswer } from './ShortageSheet';
 import { SuccessDialog, type SavedRecord } from './SuccessDialog';
 import { TransactionModal, type TransferDraft } from './TransactionModal';
@@ -26,7 +27,7 @@ import { IconButton, Segmented, btnPrimary, linkButton } from './ui';
 import { useCapyChoice } from '@/lib/capy';
 import { accountBalances, findShortage, transferLabel, type Shortage } from '@/lib/accounts';
 import { primeCheer } from '@/lib/cheer';
-import { filterByPeriod, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
+import { filterByPeriod, formatDateId, formatRupiah, getTodayDateStr } from '@/lib/finance-utils';
 import type { AccountItem, AppTab, PeriodFilter, TransactionItem, TransferItem } from '@/lib/types';
 
 interface NavItem {
@@ -122,6 +123,7 @@ export function AppShell() {
     demo,
     profile,
     resetData,
+    photos,
     deviceCount,
     copyDeviceData,
     clearSyncError,
@@ -143,6 +145,7 @@ export function AppShell() {
   const [detailId, setDetailId] = useState<string | null>(null);
   const [shortage, setShortage] = useState<{ info: Shortage; answer: (choice: ShortageAnswer) => void } | null>(null);
   const [fixing, setFixing] = useState<{ account: AccountItem; balance: number } | null>(null);
+  const [scannerOpened, setScannerOpened] = useState(false);
   const [capyOpen, setCapyOpen] = useState(false);
   const capyChoice = useCapyChoice();
   const detailTx = detailId ? transactions.find((t) => t.id === detailId) : undefined;
@@ -198,6 +201,7 @@ export function AppShell() {
   }, [authError]);
 
   const openTab = (tab: AppTab) => {
+    if (tab === 'ocr') setScannerOpened(true);
     setActiveTab(tab);
     window.scrollTo({ top: 0 });
   };
@@ -277,8 +281,16 @@ export function AppShell() {
   };
 
   const handleDeleteTransfer = (id: string) => {
-    deleteTransfer(id);
-    showToast('Transfer dihapus.');
+    const item = wealth.transfers.find((t) => t.id === id);
+    if (!item) return;
+    askRemoval({
+      title: `Hapus transfer ${transferLabel(item, wealth.accounts)}?`,
+      body: `Saldo kedua akun kembali seperti sebelum ${formatRupiah(item.amount)} ini dipindahkan.`,
+      run: () => {
+        deleteTransfer(id);
+        showToast('Transfer dihapus.');
+      },
+    });
   };
 
   const handleOpenDetail = (tx: TransactionItem) => setDetailId(tx.id);
@@ -304,6 +316,8 @@ export function AppShell() {
     if (editingId) await updateTransaction(editingId, data, photo);
     else await addTransaction(data, photo);
     settled.cover();
+    // Struk lama bisa berada di luar rentang yang dipilih, lalu catatannya seperti tidak tersimpan
+    if (!filterByPeriod([data], period).length) setPeriod('all');
     if (editingId) showToast(settled.note || 'Perubahan transaksi berhasil disimpan.');
     else {
       setSaved({
@@ -327,7 +341,19 @@ export function AppShell() {
       showToast('Belum berhasil. Periksa koneksi internet, lalu coba lagi.');
     }
   };
-  const handleDeleteTx = (id: string) => void attempt(deleteTransaction(id), 'Transaksi dihapus.');
+  const handleDeleteTx = (id: string) => {
+    const tx = transactions.find((t) => t.id === id);
+    if (!tx) return;
+    const kind = tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran';
+    askRemoval({
+      title: `Hapus ${tx.merchant}?`,
+      body: `${kind} ${formatRupiah(tx.amount)} pada ${formatDateId(tx.date)}${photos[id] ? ' beserta fotonya' : ''} akan hilang dan tidak bisa dikembalikan.`,
+      run: () => {
+        setDetailId(null);
+        void attempt(deleteTransaction(id), 'Transaksi dihapus.');
+      },
+    });
+  };
 
   const page = PAGES[activeTab];
   const userName = profile.username || user?.email || 'Pengguna';
@@ -667,12 +693,6 @@ export function AppShell() {
                 />
               )}
 
-              {activeTab === 'ocr' && (
-                <OcrScannerView
-                  onSaveTransaction={handleSaveTx}
-                />
-              )}
-
               {activeTab === 'budgets' && (
                 <BudgetsView
                   budgets={budgets}
@@ -704,6 +724,7 @@ export function AppShell() {
                 <AccountsView
                   onTransfer={handleOpenTransfer}
                   onEditTransfer={handleOpenTransfer}
+                  onDeleteTransfer={handleDeleteTransfer}
                   onShowTransactions={(id) => {
                     setAccountChoice(id);
                     openTab('transactions');
@@ -722,6 +743,12 @@ export function AppShell() {
                 />
               )}
             </motion.div>
+          )}
+          {/* Tetap terpasang sejak pertama dibuka supaya hasil pindai tidak hilang saat pindah halaman */}
+          {!loading && scannerOpened && (
+            <div hidden={activeTab !== 'ocr'}>
+              <OcrScannerView key={user?.uid ?? 'perangkat'} onSaveTransaction={handleSaveTx} />
+            </div>
           )}
         </main>
       </div>
@@ -808,6 +835,7 @@ export function AppShell() {
         />
       )}
 
+      <RemovalSheet />
       <SuccessDialog saved={saved} onClose={closeSaved} onAddMore={handleOpenAdd} />
 
       {/* Non-intrusive Toast */}

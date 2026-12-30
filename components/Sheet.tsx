@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { btnDanger, btnQuiet } from './ui';
@@ -116,5 +116,39 @@ export function ConfirmSheet({
         </button>
       </div>
     </Sheet>
+  );
+}
+
+interface Removal {
+  title: string;
+  body: React.ReactNode;
+  run: () => void;
+}
+let removal: Removal | null = null;
+const listeners = new Set<() => void>();
+const setRemoval = (next: Removal | null) => {
+  removal = next;
+  listeners.forEach((tell) => tell());
+};
+
+/** Menghapus selalu ditanyakan dulu karena tidak ada tombol urungkan. */
+export const askRemoval = (next: Removal) => setRemoval(next);
+
+/** Dipasang sekali di kerangka aplikasi. */
+export function RemovalSheet() {
+  const ask = useSyncExternalStore(
+    (tell) => {
+      listeners.add(tell);
+      return () => listeners.delete(tell);
+    },
+    () => removal,
+    () => null
+  );
+  return (
+    ask && (
+      <ConfirmSheet title={ask.title} confirmLabel="Hapus" onConfirm={ask.run} onClose={() => setRemoval(null)}>
+        <p>{ask.body}</p>
+      </ConfirmSheet>
+    )
   );
 }

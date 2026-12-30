@@ -8,6 +8,7 @@ import { accountBalances } from '@/lib/accounts';
 import { computeNetWorthSeries, wealthValueAt, withNewValue } from '@/lib/insights';
 import { BLUEPRINT_LIMITS, type TransactionItem, type WealthData, type WealthItem } from '@/lib/types';
 import { TitleIkon } from './Ikon';
+import { askRemoval } from './Sheet';
 import { Mascot } from './Mascot';
 import { Card, FitText, IconButton, Pill, SectionHeading, Segmented, btnPrimary, btnQuiet, btnSecondary, fieldClass, labelClass } from './ui';
 
@@ -119,7 +120,13 @@ export function NetWorth({ transactions, wealth, onChange, onManageAccounts }: N
           <IconButton
             tone="danger"
             aria-label={`Hapus ${item.name}`}
-            onClick={() => onChange({ ...wealth, items: wealth.items.filter((i) => i.id !== item.id) })}
+            onClick={() =>
+              askRemoval({
+                title: `Hapus ${item.name}?`,
+                body: `${item.kind === 'debt' ? 'Utang' : 'Aset'} ${formatRupiah(wealthValueAt(item, today))} ini hilang dari grafik kekayaan dan tidak bisa dikembalikan.`,
+                run: () => onChange({ ...wealth, items: wealth.items.filter((i) => i.id !== item.id) }),
+              })
+            }
             className="-ml-2"
           >
             <Trash2 className="h-4 w-4" />

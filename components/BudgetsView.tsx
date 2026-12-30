@@ -20,6 +20,7 @@ import {
 } from '@/lib/types';
 import { TitleIkon } from './Ikon';
 import { PiggyBank } from './Mascot';
+import { askRemoval } from './Sheet';
 import {
   Card,
   CategoryIcon,
@@ -271,7 +272,13 @@ export function BudgetsView({
                       <IconButton
                         tone="danger"
                         aria-label={`Hapus anggaran ${budget.category}`}
-                        onClick={() => void onDeleteBudget(budget.category)}
+                        onClick={() =>
+                          askRemoval({
+                            title: `Hapus batas ${budget.category}?`,
+                            body: 'Hanya batasnya yang dihapus. Catatan pengeluarannya tetap ada.',
+                            run: () => void onDeleteBudget(budget.category),
+                          })
+                        }
                       >
                         <Trash2 className="h-4 w-4" />
                       </IconButton>
@@ -482,7 +489,13 @@ export function BudgetsView({
                       <IconButton
                         tone="danger"
                         aria-label={`Hapus kantong ${goal.name}`}
-                        onClick={() => void onDeleteGoal(goal.id)}
+                        onClick={() =>
+                          askRemoval({
+                            title: `Hapus kantong ${goal.name}?`,
+                            body: `Kantong berisi ${formatRupiah(goal.currentAmount)} ini tidak bisa dikembalikan. Saldo akun tidak berubah.`,
+                            run: () => void onDeleteGoal(goal.id),
+                          })
+                        }
                         className="-mt-1.5 -mr-1.5"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -508,10 +521,20 @@ export function BudgetsView({
                   </div>
 
                   {depositId === goal.id ? (
-                    <div className="flex items-center gap-2">
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const add = Number(depositVal);
+                        setDepositId(null);
+                        setDepositVal('');
+                        if (add > 0) await onUpdateGoalAmount(goal.id, goal.currentAmount + add);
+                      }}
+                      className="flex items-center gap-2"
+                    >
                       <input
                         type="text"
                         inputMode="numeric"
+                        autoFocus
                         value={groupDigits(depositVal)}
                         placeholder="Nominal +"
                         aria-label={`Tambah saldo untuk ${goal.name}`}
@@ -519,13 +542,7 @@ export function BudgetsView({
                         className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border-2 border-line-strong bg-surface text-base sm:text-sm text-ink tabular-nums"
                       />
                       <button
-                        type="button"
-                        onClick={async () => {
-                          const add = Number(depositVal);
-                          if (add > 0) await onUpdateGoalAmount(goal.id, goal.currentAmount + add);
-                          setDepositId(null);
-                          setDepositVal('');
-                        }}
+                        type="submit"
                         className="px-3 py-1.5 rounded-xl border-2 border-cta-edge bg-cta text-on-tint font-display text-[15px] font-medium hover:bg-cta-strong"
                       >
                         Tambah
@@ -541,7 +558,7 @@ export function BudgetsView({
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
-                    </div>
+                    </form>
                   ) : (
                     <button
                       type="button"

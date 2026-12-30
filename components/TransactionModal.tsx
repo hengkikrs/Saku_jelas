@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDownUp, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
@@ -21,7 +21,7 @@ import { AccountSelect } from './AccountSelect';
 import { ItemsEditor } from './ItemsEditor';
 import { PhotoField } from './Photo';
 import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceFields';
-import { hasOpenSheet } from './Sheet';
+import { ConfirmSheet, hasOpenSheet } from './Sheet';
 import { useStore, type PhotoChange, type TransferInput } from './StoreProvider';
 import { IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
 
@@ -80,7 +80,7 @@ function TransactionModalInner({
     editing?.category ?? 'Makanan & Minuman'
   );
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
-    editing?.paymentMethod ?? (accounts.length > 1 ? ACCOUNT_KINDS[accounts[0].kind].method : 'QRIS')
+    editing?.paymentMethod ?? ACCOUNT_KINDS[accounts[0].kind].method
   );
   const [methodTouched, setMethodTouched] = useState(Boolean(editing));
   const [place, setPlace] = useState<PlaceValue>(() => placeFrom(editing ?? undefined));
@@ -194,14 +194,23 @@ function TransactionModalInner({
     }
   };
 
+  /** Tersentuh di luar form tidak boleh menghilangkan yang sudah diketik */
+  const [typed, setTyped] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const leave = () => (typed ? setLeaving(true) : onClose());
+  const leaveRef = useRef(leave);
+  useEffect(() => {
+    leaveRef.current = leave;
+  });
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Foto yang sedang dibesarkan ditutup lebih dulu
-      if (e.key === 'Escape' && !hasOpenSheet()) onClose();
+      if (e.key === 'Escape' && !hasOpenSheet()) leaveRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
 
   return (
     <div
@@ -215,7 +224,7 @@ function TransactionModalInner({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            onClick={onClose}
+            onClick={leave}
             className="fixed inset-0 bg-slate-950/55"
           />
 
@@ -233,12 +242,12 @@ function TransactionModalInner({
               >
                 {editingTransfer ? 'Ubah transfer' : editing ? 'Ubah transaksi' : 'Catat transaksi'}
               </h2>
-              <IconButton onClick={onClose} aria-label="Tutup form transaksi" className="-mr-2">
+              <IconButton onClick={leave} aria-label="Tutup form transaksi" className="-mr-2">
                 <X className="w-5 h-5" />
               </IconButton>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <form onSubmit={handleSubmit} onInput={() => setTyped(true)} className="p-6 space-y-4">
               {!editingTransfer && (
                 <Segmented<TransactionType | 'transfer'>
                   label="Jenis transaksi"
@@ -451,6 +460,11 @@ function TransactionModalInner({
                     required
                   />
                 </div>
+                {date > getTodayDateStr() && (
+                  <p className="col-span-2 -mt-2 text-sm text-warn">
+                    Tanggalnya belum tiba, jadi saldo akun baru berubah pada hari itu.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -497,6 +511,16 @@ function TransactionModalInner({
               )}
             </form>
           </motion.div>
+          {leaving && (
+            <ConfirmSheet
+              title="Tutup tanpa menyimpan?"
+              confirmLabel="Buang isian"
+              onConfirm={onClose}
+              onClose={() => setLeaving(false)}
+            >
+              <p>Yang sudah Anda isi di form ini akan hilang.</p>
+            </ConfirmSheet>
+          )}
     </div>
   );
 }

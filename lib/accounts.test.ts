@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MAIN_ACCOUNT, accountBalances, findShortage, overdraftOf, readWealth, removeAccount, saveAccount } from './accounts';
+import { MAIN_ACCOUNT, accountBalances, findShortage, guessAccount, overdraftOf, readWealth, removeAccount, saveAccount } from './accounts';
 import { emptyData, hasDemo, mergeData, readBackup, withoutDemo, writeBackup } from './backup';
 import { cleanTransaction } from './clean';
 import { buildTransactionsCsv, computeSummary } from './finance-utils';
@@ -145,4 +145,19 @@ test('data contoh disisihkan, catatan sendiri tetap ikut', () => {
 
 test('saldo akun contoh tidak pernah minus', () => {
   for (const [, value] of accountBalances(createSeedWealth(), createSeedTransactions(), '9999-12-31')) assert.ok(value > 0);
+});
+
+test('akun ditebak dari metode bayar, diutamakan yang saldonya cukup', () => {
+  const [cash, bri] = wealth.accounts;
+  const ovo = { ...bri, id: 'ovo', name: 'OVO', kind: 'ewallet' as const };
+  const bca = { ...bri, id: 'bca', name: 'BCA' };
+  const saldo = new Map([[cash.id, 100_000], ['bri', 20_000], ['bca', 900_000], ['ovo', 50_000]]);
+  const pick = (method: Parameters<typeof guessAccount>[2], amount: number, accounts = [cash, bri, bca, ovo]) =>
+    guessAccount(accounts, saldo, method, amount).name;
+  assert.equal(pick('Tunai', 500_000), 'Cash');
+  assert.equal(pick('Kartu Debit', 10_000), 'BRI');
+  assert.equal(pick('Kartu Debit', 80_000), 'BCA');
+  assert.equal(pick('QRIS', 40_000), 'OVO');
+  assert.equal(pick('QRIS', 80_000), 'BCA');
+  assert.equal(pick('E-Wallet', 80_000, [cash]), 'Cash');
 });

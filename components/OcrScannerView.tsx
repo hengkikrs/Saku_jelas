@@ -32,7 +32,7 @@ import {
   type ReceiptRead,
 } from '@/lib/receipt-read';
 import { ScanError, stopScanner, warmScanner } from '@/lib/receipt-scan';
-import { ACCOUNT_KINDS, MAIN_ACCOUNT } from '@/lib/accounts';
+import { MAIN_ACCOUNT, accountBalances, guessAccount } from '@/lib/accounts';
 import { emptyItems, writeItems } from '@/lib/receipt-sums';
 import { AccountSelect } from './AccountSelect';
 import { Ikon } from './Ikon';
@@ -100,7 +100,8 @@ export function OcrScannerView({
   const [total, setTotal] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('Makanan & Minuman');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('QRIS');
-  const { accounts } = useStore().wealth;
+  const { wealth, transactions } = useStore();
+  const balances = accountBalances(wealth, transactions, getTodayDateStr());
   const [accountId, setAccountId] = useState(MAIN_ACCOUNT);
   const [place, setPlace] = useState<PlaceValue>(() => placeFrom());
   const [receipt, setReceipt] = useState<Blob | null>(null);
@@ -134,8 +135,7 @@ export function OcrScannerView({
     setTotal(String(data.total || ''));
     setCategory(data.category);
     setPaymentMethod(data.paymentMethod);
-    // Tebakan awal: akun yang jenisnya cocok dengan metode bayar di struk
-    setAccountId((accounts.find((a) => ACCOUNT_KINDS[a.kind].method === data.paymentMethod) ?? accounts[0]).id);
+    setAccountId(guessAccount(wealth.accounts, balances, data.paymentMethod, data.total).id);
     // Alamat di struk lebih tepat daripada nama jalan dari GPS, jadi dianggap diketik
     const read = placeFrom({ location: data.location || data.address || '', district: data.district });
     setPlace({ ...read, regionTyped: read.region !== '' });

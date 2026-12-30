@@ -105,10 +105,7 @@ export function TransactionDetail({
       <div className="flex justify-between gap-2">
         <button
           type="button"
-          onClick={() => {
-            onClose();
-            onDelete(tx.id);
-          }}
+          onClick={() => onDelete(tx.id)}
           className={`${btnQuiet} hover:bg-out-soft hover:text-out`}
         >
           <Trash2 className="h-4 w-4" />
