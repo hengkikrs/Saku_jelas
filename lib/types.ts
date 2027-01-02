@@ -164,6 +164,8 @@ export interface TransferItem {
   date: string; // YYYY-MM-DD
   time: string; // HH:MM
   notes: string;
+  /** Uangnya sudah lebih dulu ada di kantong; transfer ini hanya mencatat akun asalnya */
+  settles?: true;
 }
 
 /** Kategori buatan pengguna, atau kategori bawaan yang nama atau ikonnya diubah. */

@@ -4,9 +4,11 @@ import {
   computeMapPlaces,
   computeMapZones,
   decodeLocation,
+  decodeNotes,
   districtFromAddress,
   districtOfRegion,
   encodeLocation,
+  encodeNotes,
   labelFromAddress,
   listRegions,
   regionFromAddress,
@@ -54,6 +56,24 @@ test('titik GPS bertahan bolak-balik di kolom lokasi dan tidak melewati batas pa
   assert.deepEqual(decodeLocation('Kemang'), { location: 'Kemang' });
   assert.equal(encodeLocation('', -6.2, 106.8), '[gps:-6.20000,106.80000]');
   assert.deepEqual(decodeLocation('[gps:-6.20000,106.80000]'), { location: '', lat: -6.2, lng: 106.8 });
+});
+
+test('alamat panjang tetap utuh walau tidak muat di kolom lokasi', () => {
+  const address = 'Warung Kopi Klotok Pakem, Jalan Kaliurang KM 16, Area Sawah, Pakembinangun, Kecamatan Pakem, Kabupaten Sleman, Daerah Istimewa Yogyakarta';
+  const column = encodeLocation(address, -7.70001, 110.40002, 'Sleman', 'amf3k2x9ab');
+  const cut = decodeLocation(column).location;
+  assert.ok(column.length <= BLUEPRINT_LIMITS.locationMax && cut.length < address.length);
+  const notes = encodeNotes('Bareng Budi', address, column);
+  assert.ok(notes.length <= BLUEPRINT_LIMITS.notesMax);
+  assert.deepEqual(decodeNotes(notes, cut), { notes: 'Bareng Budi', location: address });
+  assert.deepEqual(decodeNotes(encodeNotes('', address, column), cut), { notes: '', location: address });
+  // Yang muat tidak menitipkan apa pun, dan catatan yang sudah penuh tidak dipotong
+  assert.equal(encodeNotes('Bareng Budi', 'Kemang', encodeLocation('Kemang', -6.2, 106.8)), 'Bareng Budi');
+  assert.equal(encodeNotes('n'.repeat(480), address, column), 'n'.repeat(480));
+  // Alamatnya diganti atau dikosongkan lewat versi lama aplikasi
+  assert.deepEqual(decodeNotes(notes, 'Kemang'), { notes: 'Bareng Budi', location: 'Kemang' });
+  assert.deepEqual(decodeNotes(notes, ''), { notes: 'Bareng Budi', location: '' });
+  assert.deepEqual(decodeNotes('Bareng Budi', 'Kemang'), { notes: 'Bareng Budi', location: 'Kemang' });
 });
 
 test('titik peta: GPS lebih dulu, lalu alamat dikenal, lalu tengah wilayah; daring tidak dipetakan', () => {

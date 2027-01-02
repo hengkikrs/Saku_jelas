@@ -5,7 +5,9 @@ import {
   breaksPocket,
   emptyWealth,
   pocketBalances,
+  plannedFor,
   pocketRef,
+  pocketRoom,
   readWealth,
   savedAmount,
   transferLabel,
@@ -70,6 +72,38 @@ test('isi kantong yang sudah diambil tidak bisa dihapus setorannya', () => {
   assert.equal(breaksPocket(list, undefined, move('a2', LIBURAN, 'bri', 100_000), TODAY), null);
   // Diambil hari ini, padahal setorannya baru besok
   assert.equal(breaksPocket([move('s1', 'bri', LIBURAN, 50, '2026-12-31')], undefined, move('a1', LIBURAN, 'bri', 50), TODAY), 'liburan');
+});
+
+test('kantong tidak bisa minus di tanggal yang sudah lewat atau belum tiba', () => {
+  const list = [move('s1', 'bri', LIBURAN, 300_000, '2026-12-15'), move('a1', LIBURAN, 'utama', 200_000, '2026-12-25')];
+  // Diambil sebelum setoran pertamanya
+  assert.equal(breaksPocket(list, undefined, move('a2', LIBURAN, 'bri', 50_000, '2026-12-10'), TODAY), 'liburan');
+  // Setelah tanggal 15 masih cukup, tetapi pengambilan tanggal 25 menjadi lebih dari isinya
+  assert.equal(breaksPocket(list, undefined, move('a2', LIBURAN, 'bri', 150_000, '2026-12-16'), TODAY), 'liburan');
+  assert.equal(breaksPocket(list, undefined, move('a2', LIBURAN, 'bri', 100_000, '2026-12-16'), TODAY), null);
+  // Setorannya dimundurkan melewati pengambilannya
+  assert.equal(breaksPocket(list, 's1', move('s1', 'bri', LIBURAN, 300_000, '2026-12-26'), TODAY), 'liburan');
+  assert.equal(breaksPocket(list, 's1', move('s1', 'bri', LIBURAN, 300_000, '2026-12-24'), TODAY), null);
+  assert.deepEqual(['2026-12-10', '2026-12-16', TODAY].map((date) => pocketRoom(list, 'liburan', date)), [0, 100_000, 100_000]);
+  // Yang sudah telanjur minus tidak menghalangi perubahan lain
+  const old = [move('a0', LIBURAN, 'utama', 10_000, '2026-12-01'), ...list];
+  assert.equal(breaksPocket(old, undefined, move('s2', 'bri', LIBURAN, 5_000), TODAY), null);
+});
+
+test('setoran yang belum tiba tanggalnya dikenali saat kantong dihapus', () => {
+  const list = [
+    move('s1', 'bri', LIBURAN, 300_000),
+    move('s2', 'bri', LIBURAN, 50_000, '2027-01-05'),
+    move('a1', LIBURAN, 'utama', 20_000, '2027-02-05'),
+    move('s3', 'bri', pocketRef('laptop'), 50_000, '2027-01-05'),
+  ];
+  assert.deepEqual(plannedFor(list, 'liburan', TODAY).map((t) => t.id), ['s2', 'a1']);
+});
+
+test('tanda uang lama ikut tersimpan, hanya pada setoran ke kantong', () => {
+  const w = wealth({ ...move('s1', 'bri', LIBURAN, 400_000), settles: true }, { ...move('t1', 'bri', 'utama', 5), settles: true });
+  const back = readWealth(JSON.parse(JSON.stringify(w)))!;
+  assert.deepEqual(Object.fromEntries(back.transfers.map((t) => [t.id, t.settles])), { s1: true, t1: undefined });
 });
 
 test('kantong dihapus: semua uangnya kembali ke akun yang dipilih dan totalnya tetap', () => {
@@ -142,7 +176,7 @@ test('nama, CSV, kekayaan bersih, dan tipe keuangan mengenal kantong', () => {
   assert.equal(transferLabel(w.transfers[0], names), 'BRI ke kantong Liburan');
   assert.equal(transferLabel(move('a', LIBURAN, 'utama', 1), names), 'Kantong Liburan ke Cash');
   const csv = buildTransactionsCsv([], names, w.transfers);
-  assert.ok(csv.includes('"Isi kantong tabungan","BRI ke kantong Liburan"'), csv);
+  assert.ok(csv.includes('"Isi kantong tabungan";"BRI ke kantong Liburan"'), csv);
   assert.deepEqual(computeNetWorthAt([], w, TODAY), { cash: 700_000, savings: 300_000, assets: 0, debts: 0, net: 1_000_000 });
   const facts = collectFacts({ transactions: [], budgets: [], goals: [goal()], wealth: w }, TODAY);
   assert.deepEqual([facts.goalProgress, facts.transfers], [30, 0]);

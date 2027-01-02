@@ -28,6 +28,11 @@ export function FlowCalendar({
   const thisMonth = getCurrentMonthKey();
   const today = getTodayDateStr();
   const [month, setMonth] = useState(thisMonth);
+  // Catatan boleh bertanggal nanti, jadi kalendernya bisa dibuka sampai bulan catatan terakhir
+  const lastMonth = useMemo(
+    () => transactions.reduce((last, t) => (t.date.slice(0, 7) > last ? t.date.slice(0, 7) : last), thisMonth),
+    [transactions, thisMonth]
+  );
 
   const calendar = useMemo(() => computeMonthCalendar(transactions, month, today), [transactions, month, today]);
   const upcoming = calendar.days.reduce((n, d) => (d.date > today ? n + d.count : n), 0);
@@ -48,7 +53,7 @@ export function FlowCalendar({
             </span>
             <IconButton
               aria-label="Bulan berikutnya"
-              disabled={month >= thisMonth}
+              disabled={month >= lastMonth}
               onClick={() => setMonth(shiftMonth(month, 1))}
               className="disabled:opacity-30"
             >

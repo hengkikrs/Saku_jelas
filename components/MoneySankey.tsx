@@ -163,7 +163,7 @@ export function MoneySankey({ transactions }: { transactions: TransactionItem[] 
         <p className="mt-4 rounded-xl bg-sunken px-4 py-2.5 text-sm text-ink-2" aria-live="polite">
           {focus ? (
             <>
-              <strong className="text-ink">{focus.label}</strong> {formatRupiah(focus.value)}, {percent(focus.value)}% dari
+              <strong className="text-ink">{labelOf(focus)}</strong> {formatRupiah(focus.value)}, {percent(focus.value)}% dari
               uang yang {focus.kind === 'income' || focus.kind === 'reserve' ? 'tersedia' : 'dibagi'}.
             </>
           ) : byId.has('reserve') ? (

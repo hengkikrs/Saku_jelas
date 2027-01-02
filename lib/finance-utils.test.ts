@@ -94,6 +94,11 @@ test('formatRupiah formats positive, negative, and compact values cleanly', () =
   assert.equal(formatRupiah(-50000), '-Rp 50.000');
   assert.equal(formatRupiah(2500000, true), 'Rp 2,5jt');
   assert.equal(formatRupiah(75000, true), 'Rp 75rb');
+  // Dibulatkan dulu, baru dipilih satuannya
+  assert.deepEqual(
+    [999_499, 999_500, 999_949_999, 999_950_000, -999_500].map((n) => formatRupiah(n, true)),
+    ['Rp 999rb', 'Rp 1,0jt', 'Rp 999,9jt', 'Rp 1,0M', '-Rp 1,0jt']
+  );
 });
 
 test('formatDateId formats Indonesian dates accurately', () => {
@@ -136,11 +141,11 @@ test('matriks memisahkan skala uang masuk dan keluar', () => {
 
 test('filter 1 hari hanya hari ini, 7 hari termasuk hari ini, semua periode berakhir hari ini', () => {
   const at = (date: string) => ({ ...sampleTransactions[1], id: date, date });
-  const list = ['2026-12-08', '2026-12-07', '2026-12-06', '2026-12-01', '2026-11-30', '2026-11-07', '2026-11-06', '2026-09-08'].map(at);
+  const list = ['2026-12-08', '2026-12-07', '2026-12-06', '2026-12-01', '2026-11-30', '2026-11-08', '2026-11-07', '2026-09-08'].map(at);
   const dates = (period: Parameters<typeof filterByPeriod>[1]) => filterByPeriod(list, period, '2026-12-07').map((t) => t.date);
   assert.deepEqual(dates('1d'), ['2026-12-07']);
   assert.deepEqual(dates('7d'), ['2026-12-07', '2026-12-06', '2026-12-01']);
-  assert.equal(dates('1m').at(-1), '2026-11-07');
+  assert.equal(dates('1m').at(-1), '2026-11-08');
   assert.equal(dates('3m').at(-1), '2026-09-08');
   assert.equal(dates('all').length, 7, 'besok belum dihitung, sama seperti saldo akun');
 });
@@ -213,7 +218,15 @@ test('buildTransactionsCsv escapes formula injection characters', () => {
 test('buildTransactionsCsv writes coordinates as plain numbers', () => {
   const [head, row] = buildTransactionsCsv([{ ...sampleTransactions[0], lat: -6.91457, lng: 107.609 }])
     .split('\n')
-    .map((line) => line.split('","'));
+    .map((line) => line.split('";"'));
   assert.equal(row[head.indexOf('Latitude')], '-6.91457');
   assert.equal(row[head.indexOf('Longitude')], '107.609');
+});
+
+test('berkas CSV terbuka rapi di Excel berbahasa Indonesia', () => {
+  const csv = buildTransactionsCsv([{ ...sampleTransactions[0], location: 'Halim \u2013 Padalarang, Bandung' }]);
+  assert.equal(csv.charCodeAt(0), 0xfeff);
+  const [head, row] = csv.slice(1).split('\r\n');
+  assert.equal(head.split(';').length, row.split(';').length);
+  assert.ok(row.includes('"Halim \u2013 Padalarang, Bandung"'));
 });

@@ -722,7 +722,7 @@ export function createCompactCloudSeedTransactions(ownerId: string): Transaction
     .map((tx) => ({ ...tx, accountId: undefined, receiptSource: 'import' as const }));
 }
 
-export const SEED_CASH = 1000000;
+const SEED_CASH = 1000000;
 
 /** Setoran contoh dari BRI: kantong, nominal, berapa hari lalu */
 const SEED_SAVINGS: [goal: string, amount: number, daysAgo: number][] = [
@@ -736,11 +736,20 @@ const SEED_SAVINGS: [goal: string, amount: number, daysAgo: number][] = [
   ['seed-g-1', 1500000, 4],
 ];
 
+const SEED_SAVED = SEED_SAVINGS.reduce((sum, [, amount]) => sum + amount, 0);
+
+/** Saldo awal yang pernah dipakai akun contoh, untuk mengenali yang belum diubah pengguna */
+export const SEED_OPENINGS: Record<string, readonly number[]> = {
+  utama: [SEED_CASH],
+  'contoh-bri': [7200000, 7200000 + SEED_SAVED],
+  'contoh-ovo': [1300000],
+};
+
 export function createSeedWealth(): WealthData {
   return {
     accounts: [
       { id: 'utama', name: 'Cash', kind: 'cash', holder: '', number: '', opening: SEED_CASH },
-      { id: 'contoh-bri', name: 'BRI', kind: 'bank', holder: 'Pemilik Contoh', number: '1234 5678 9012', opening: 7200000 + SEED_SAVINGS.reduce((sum, [, amount]) => sum + amount, 0) },
+      { id: 'contoh-bri', name: 'BRI', kind: 'bank', holder: 'Pemilik Contoh', number: '1234 5678 9012', opening: 7200000 + SEED_SAVED },
       { id: 'contoh-ovo', name: 'OVO', kind: 'ewallet', holder: 'Pemilik Contoh', number: '0800 0000 0000', opening: 1300000 },
     ],
     transfers: sortTransfers([

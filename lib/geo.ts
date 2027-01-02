@@ -79,6 +79,23 @@ export function decodeLocation(
   };
 }
 
+const ADDRESS_TAG = /\s*\[lokasi:([^\]]{1,160})\]$/;
+const plain = (text: string) => text.replaceAll('[', '(').replaceAll(']', ')');
+
+/** Alamat yang tidak muat di kolom lokasi bersama titipan lain ditulis utuh di ujung catatan, selama masih muat. */
+export function encodeNotes(notes: string, location: string, column: string): string {
+  if (plain(location.trim()) === plain(decodeLocation(column).location)) return notes;
+  const all = `${notes} [lokasi:${plain(location.trim())}]`.trim();
+  return all.length <= BLUEPRINT_LIMITS.notesMax ? all : notes;
+}
+
+/** Alamat yang kemudian diganti lewat versi lama aplikasi lebih baru daripada titipannya, jadi titipannya dibuang. */
+export function decodeNotes(raw: string, location: string): Pick<TransactionItem, 'notes' | 'location'> {
+  const full = ADDRESS_TAG.exec(raw);
+  if (!full) return { notes: raw, location };
+  return { notes: raw.slice(0, full.index).trim(), location: location && full[1].startsWith(plain(location)) ? full[1] : location };
+}
+
 /* ---------- Wilayah dari lokasi yang diisi ---------- */
 
 export const NO_REGION = 'Tanpa wilayah';

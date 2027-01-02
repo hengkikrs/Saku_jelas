@@ -4,12 +4,13 @@ import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { btnDanger, btnQuiet } from './ui';
+import { useBackClose } from './use-back-close';
 
 const stack: symbol[] = [];
 export const hasOpenSheet = () => stack.length > 0;
 
 /**
- * Lembar dari bawah di ponsel, kotak di tengah pada layar lebar. Escape menutup yang paling atas saja.
+ * Lembar dari bawah di ponsel, kotak di tengah pada layar lebar. Escape dan tombol Kembali menutup yang paling atas saja.
  * Dipasang di <body> supaya tidak terpotong kartu atau form yang membukanya.
  */
 export function Sheet({
@@ -31,6 +32,7 @@ export function Sheet({
   useEffect(() => {
     closeRef.current = onClose;
   });
+  useBackClose(onClose !== undefined, () => onClose?.());
 
   useEffect(() => {
     const me = Symbol('sheet');

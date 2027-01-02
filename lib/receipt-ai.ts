@@ -19,6 +19,15 @@ export function rupiah(value: unknown): number {
   return cleanAmount(value.replace(/[^\d.,]/g, '').replace(/[.,]\d{1,2}$/, '').replace(/[.,]/g, ''));
 }
 
+/**
+ * Titik ribuan yang disalin AI sebagai koma desimal: 12.5 maksudnya 12.500. Dikenali bila semua angkanya di bawah
+ * seribu dan ada yang berkoma, karena rupiah tidak punya pecahan.
+ */
+function inThousands(values: unknown[]): boolean {
+  const numbers = values.filter((v): v is number => typeof v === 'number');
+  return numbers.every((n) => Math.abs(n) < 1000) && numbers.some((n) => !Number.isInteger(n));
+}
+
 /** Sama, tetapi minusnya dipertahankan: -2000, "-2.000", "(2.000)". Akhiran ",-" hanya kebiasaan menulis harga. */
 const signedRupiah = (value: unknown): number => {
   const minus = typeof value === 'number' ? value < 0 : typeof value === 'string' && /^[^\d]*[-−(][^\d]*\d|\d\s*-\s*$/.test(value);
@@ -54,14 +63,17 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
     (Array.isArray(value) ? value : [])
       .slice(0, 80)
       .map((entry) => (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>);
+  const sums = [raw.total, raw.subtotal, raw.discount, raw.tax, raw.service, raw.cash, raw.change];
+  const scale = inThousands([...sums, ...rows(raw.items).map((i) => i.price), ...rows(raw.discounts).map((d) => d.amount)]) ? 1000 : 1;
+  const money = (value: unknown) => (typeof value === 'number' ? value * scale : value);
   const lines = rows(raw.items)
     .map((item) => ({
       name: name(item.name, 80),
       qty: Math.min(999, Math.max(1, Math.round(Number(item.qty)) || 1)),
-      price: signedRupiah(item.price),
+      price: signedRupiah(money(item.price)),
     }))
     .filter((i) => i.name && i.price !== 0);
-  const discounts: Discount[] = rows(raw.discounts).map((d) => ({ name: text(d.name, 80), amount: rupiah(d.amount) }));
+  const discounts: Discount[] = rows(raw.discounts).map((d) => ({ name: text(d.name, 80), amount: rupiah(money(d.amount)) }));
   const merchant = name(raw.merchant, BLUEPRINT_LIMITS.merchantMax);
   if (!rupiah(raw.total) && !merchant && !lines.length) return null;
 
@@ -69,20 +81,22 @@ export function readAiReceipt(answer: unknown, now = new Date()): OcrReceiptResu
   const { items, discount, tax, total, confidence } = settleReceipt({
     lines,
     discounts,
-    discount: rupiah(raw.discount),
-    tax: rupiah(raw.tax),
-    service: rupiah(raw.service),
-    subtotal: rupiah(raw.subtotal),
-    total: rupiah(raw.total),
-    cash: rupiah(raw.cash),
-    change: rupiah(raw.change),
+    discount: rupiah(money(raw.discount)),
+    tax: rupiah(money(raw.tax)),
+    service: rupiah(money(raw.service)),
+    subtotal: rupiah(money(raw.subtotal)),
+    total: rupiah(money(raw.total)),
+    cash: rupiah(money(raw.cash)),
+    change: rupiah(money(raw.change)),
   });
   const address = name(raw.address, BLUEPRINT_LIMITS.locationMax);
-  // Tanggal yang belum terjadi atau terlalu lama pasti salah baca
+  // Tanggal yang belum terjadi, terlalu lama, atau tidak ada di kalender pasti salah baca
   const read = cleanDate(raw.date);
   const oldest = `${now.getFullYear() - 10}${today.slice(4)}`;
-  const date = read && read <= today && read >= oldest ? read : null;
-  const time = /^([01]\d|2[0-3]):[0-5]\d/.exec(text(raw.time, 8))?.[0];
+  const real = read !== null && getTodayDateStr(new Date(`${read}T12:00`)) === read;
+  const date = real && read <= today && read >= oldest ? read : null;
+  // Jam dengan AM atau PM dianggap tidak terbaca daripada salah setengah hari
+  const time = /^([01]?\d|2[0-3])[:.]([0-5]\d)(?!\d|.*[ap]\.?m)/i.exec(text(raw.time, 14))?.slice(1).join(':').padStart(5, '0');
   const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const paymentMethod = PAYMENT_METHODS.find((m) => m === raw.paymentMethod) ?? ('Tunai' satisfies PaymentMethod);
 

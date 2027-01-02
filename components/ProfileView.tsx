@@ -5,7 +5,7 @@ import { Check, Download, FileSpreadsheet, LogOut, Moon, Pencil, RotateCcw, Sun,
 import type { Backup } from '@/lib/backup';
 import { categoryBook } from '@/lib/categories';
 import { isOwnCategory } from '@/lib/clean';
-import { buildTransactionsCsv, formatDateId } from '@/lib/finance-utils';
+import { buildTransactionsCsv, formatDateId, getTodayDateStr } from '@/lib/finance-utils';
 import { BLUEPRINT_LIMITS } from '@/lib/types';
 import { downloadText } from '@/lib/utils';
 import { useFirebaseAuth } from './FirebaseProvider';
@@ -30,6 +30,12 @@ function contents(backup: Backup): string[] {
   ]
     .filter(([count]) => Number(count) > 0)
     .map(([count, label]) => `${count} ${label}`);
+}
+
+/** Cadangan mencatat waktu UTC; tanggal yang tampil mengikuti jam perangkat. */
+function dayOf(exportedAt: string): string | null {
+  const at = new Date(exportedAt);
+  return /^\d{4}-\d{2}-\d{2}/.test(exportedAt) && !Number.isNaN(at.getTime()) ? getTodayDateStr(at) : null;
 }
 
 export function ProfileView({
@@ -75,6 +81,7 @@ export function ProfileView({
   const [backup, setBackup] = useState<Backup | null>(null);
   const [leaving, setLeaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const exportDate = backup && dayOf(backup.exportedAt);
 
   /** Satu pekerjaan dalam satu waktu; kegagalannya ditulis di halaman, bukan hilang diam-diam. */
   const run = async (job: () => Promise<unknown>, done: string, failed: string) => {
@@ -356,7 +363,7 @@ export function ProfileView({
           <h3 className="text-xl font-semibold text-ink">Impor cadangan ini?</h3>
           <div className="space-y-2 rounded-xl bg-sunken p-4 text-[15px] text-ink-2">
             <p className="font-semibold text-ink">
-              {/^\d{4}-\d{2}-\d{2}/.test(backup.exportedAt) ? `Dibuat ${formatDateId(backup.exportedAt.slice(0, 10), 'long')}` : 'Cadangan CuanChill'}
+              {exportDate ? `Dibuat ${formatDateId(exportDate, 'long')}` : 'Cadangan CuanChill'}
               {backup.username && ` oleh ${backup.username}`}
             </p>
             <p>{contents(backup).join(', ')}.</p>

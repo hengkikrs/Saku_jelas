@@ -25,11 +25,12 @@ export function formatRupiah(amount: number, compact = false): string {
   const abs = Math.abs(safeAmount);
   const sign = safeAmount < 0 ? '-' : '';
 
+  // Satuannya dipilih dari angka yang sudah dibulatkan, supaya tidak pernah tertulis "1000rb"
   if (compact) {
-    if (abs >= 1_000_000_000) {
+    if (abs >= 999_950_000) {
       return `${sign}Rp ${(abs / 1_000_000_000).toFixed(1).replace('.', ',')}M`;
     }
-    if (abs >= 1_000_000) {
+    if (abs >= 999_500) {
       return `${sign}Rp ${(abs / 1_000_000).toFixed(1).replace('.', ',')}jt`;
     }
     if (abs >= 1_000) {
@@ -107,7 +108,7 @@ const PRESET_TEXT = {
 export const periodText = (period: PeriodFilter): string =>
   typeof period === 'string' ? PRESET_TEXT[period] : formatDateRange(period);
 
-/** Pilihan cepat selalu berakhir hari ini. "7 hari" adalah hari ini dan enam hari sebelumnya. */
+/** Pilihan cepat selalu berakhir hari ini. "7 hari" adalah hari ini dan enam hari sebelumnya, begitu juga "30 hari". */
 export function periodRange(period: Exclude<PeriodFilter, 'all'>, today = getTodayDateStr()): DateRange {
   if (typeof period !== 'string') return period;
   const [y, m, d] = today.split('-').map(Number);
@@ -115,7 +116,7 @@ export function periodRange(period: Exclude<PeriodFilter, 'all'>, today = getTod
   const first =
     period === '3m'
       ? new Date(y, m - 4, Math.min(d, new Date(y, m - 3, 0).getDate()) + 1)
-      : new Date(y, m - 1, d - { '1d': 0, '7d': 6, '1m': 30 }[period]);
+      : new Date(y, m - 1, d - { '1d': 0, '7d': 6, '1m': 29 }[period]);
   return { from: getTodayDateStr(first), to: today };
 }
 
@@ -606,7 +607,10 @@ export function sanitizeCsvCell(value: string | number): string {
   return `"${trimmed}"`;
 }
 
-/** `places` memberi nama akun dan kantong; `transfers` ditulis sebagai baris bertipe Transfer. */
+/**
+ * `places` memberi nama akun dan kantong; `transfers` ditulis sebagai baris bertipe Transfer.
+ * Excel berbahasa Indonesia memisahkan kolom dengan titik koma dan mengenali UTF-8 dari penanda di awal berkas.
+ */
 export function buildTransactionsCsv(
   transactions: TransactionItem[],
   places: Places = { accounts: [], goals: [] },
@@ -663,5 +667,5 @@ export function buildTransactionsCsv(
       '',
     ]),
   ].sort((a, b) => `${b[0]} ${b[1]}`.localeCompare(`${a[0]} ${a[1]}`));
-  return [headers, ...rows].map((row) => row.map(sanitizeCsvCell).join(',')).join('\n');
+  return '\uFEFF' + [headers, ...rows].map((row) => row.map(sanitizeCsvCell).join(';')).join('\r\n');
 }

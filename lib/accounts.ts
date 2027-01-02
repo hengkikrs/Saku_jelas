@@ -75,11 +75,15 @@ export const goalTotal = (goal: GoalItem, pockets: Map<string, number>): number 
 
 /**
  * Id kantong yang isinya menjadi minus bila transfer `id` diganti `next` (null: dihapus), atau null bila aman.
- * Dilihat pada hari kejadiannya, hari ini, dan setelah semua yang bertanggal nanti tiba.
+ * Dilihat hari ini dan pada setiap hari isi kantong berubah, yang sudah lewat maupun yang belum tiba.
  */
 export function breaksPocket(transfers: TransferItem[], id: string | undefined, next: TransferItem | null, today: string): string | null {
   const after = [...transfers.filter((t) => t.id !== id), ...(next ? [next] : [])];
-  for (const date of [today, '9999-12-31']) {
+  const old = transfers.find((t) => t.id === id);
+  // Sebelum tanggal transfer yang berubah tidak ada yang bergeser
+  const since = [old, next].reduce((min, t) => (t && t.date < min ? t.date : min), today);
+  const dates = new Set([today, ...[...transfers, ...after].map((t) => t.date).filter((date) => date >= since)]);
+  for (const date of dates) {
     const before = pocketBalances(transfers, date);
     for (const [pocket, amount] of pocketBalances(after, date)) {
       if (amount < 0 && amount < (before.get(pocket) ?? 0)) return pocket;
@@ -87,6 +91,16 @@ export function breaksPocket(transfers: TransferItem[], id: string | undefined, 
   }
   return null;
 }
+
+/** Uang yang bisa diambil dari kantong pada tanggal itu tanpa membuat isinya minus pada hari itu atau sesudahnya. */
+export function pocketRoom(transfers: TransferItem[], goalId: string, date: string): number {
+  const dates = new Set([date, ...transfers.map((t) => t.date).filter((d) => d > date)]);
+  return Math.max(0, Math.min(...[...dates].map((d) => pocketBalances(transfers, d).get(goalId) ?? 0)));
+}
+
+/** Setoran dan pengambilan kantong yang tanggalnya belum tiba. Uangnya belum pindah, jadi batal bila kantongnya dihapus. */
+export const plannedFor = (transfers: TransferItem[], goalId: string, today: string): TransferItem[] =>
+  transfers.filter((t) => t.date > today && [t.from, t.to].includes(pocketRef(goalId)));
 
 /** Kantong yang dihapus digantikan akun penerimanya, jadi uangnya kembali ke sana dan jumlah seluruh uang tetap. */
 export function closePocket(wealth: WealthData, goalId: string, into = MAIN_ACCOUNT): WealthData {
@@ -148,6 +162,7 @@ export function readWealth(raw: unknown): WealthData | null {
       date,
       time: cleanTime(t.time),
       notes: cleanText(t.notes, BLUEPRINT_LIMITS.notesMax),
+      ...(t.settles === true && isPocket(t.to) ? { settles: true as const } : {}),
     });
   }
 

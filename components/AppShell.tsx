@@ -26,6 +26,7 @@ import { TransactionModal, type TransferDraft } from './TransactionModal';
 import { DaySheet, TransactionDetail } from './TransactionSheets';
 import { Doodles, LogoMark, Mascot, type MascotPose } from './Mascot';
 import { IconButton, btnPrimary, linkButton } from './ui';
+import { useBackClose } from './use-back-close';
 import { useCapyChoice } from '@/lib/capy';
 import {
   accountBalances,
@@ -139,6 +140,7 @@ export function AppShell() {
     saveTransfer,
     deleteTransfer,
     demo,
+    blank,
     profile,
     resetData,
     photos,
@@ -166,6 +168,7 @@ export function AppShell() {
   const [scannerOpened, setScannerOpened] = useState(false);
   const [capyOpen, setCapyOpen] = useState(false);
   const capyChoice = useCapyChoice();
+  useBackClose(mobileMenuOpen, () => setMobileMenuOpen(false));
   const detailTx = detailId ? transactions.find((t) => t.id === detailId) : undefined;
 
   useEffect(() => {
@@ -360,7 +363,9 @@ export function AppShell() {
     const pocket = pocketIdOf(item.from) || pocketIdOf(item.to);
     askRemoval({
       title: `Hapus transfer ${transferLabel(item, places)}?`,
-      body: `${pocket ? 'Saldo akun dan isi kantong' : 'Saldo kedua akun'} kembali seperti sebelum ${formatRupiah(item.amount)} ini dipindahkan.`,
+      body: item.settles
+        ? `Saldo ${placeName(item.from, places)} bertambah ${formatRupiah(item.amount)}. Isi kantongnya tetap, tetapi akun asalnya tidak tercatat lagi.`
+        : `${pocket ? 'Saldo akun dan isi kantong' : 'Saldo kedua akun'} kembali seperti sebelum ${formatRupiah(item.amount)} ini dipindahkan.`,
       run: () => {
         deleteTransfer(id);
         showToast('Transfer dihapus.');
@@ -442,7 +447,7 @@ export function AppShell() {
           ? `${pending} perubahan menunggu ${syncProblem === 'offline' ? 'internet' : 'dikirim ke akun Anda'}`
           : 'Mengirim ke akun Anda...';
   const userName = profile.username || user?.email || 'Pengguna';
-  const isEmpty = !loading && transactions.length === 0 && wealth.transfers.length === 0;
+  const isEmpty = !loading && blank;
 
   return (
     <div className="relative isolate min-h-screen bg-canvas text-ink">

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDownUp, X } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useIsPresent } from 'motion/react';
 import {
   BLUEPRINT_LIMITS,
   PAYMENT_METHODS,
@@ -12,8 +12,8 @@ import {
   type TransactionType,
   type TransferItem,
 } from '@/lib/types';
-import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountOf, breaksPocket, pocketBalances, pocketIdOf, pocketRef } from '@/lib/accounts';
-import { digitsOnly, formatRupiah, getTodayDateStr, groupDigits } from '@/lib/finance-utils';
+import { ACCOUNT_KINDS, MAIN_ACCOUNT, accountOf, breaksPocket, pocketIdOf, pocketRef, pocketRoom } from '@/lib/accounts';
+import { digitsOnly, formatDateId, formatRupiah, getTodayDateStr, groupDigits } from '@/lib/finance-utils';
 import { readItems, writeItems } from '@/lib/receipt-sums';
 import { AccountSelect } from './AccountSelect';
 import { ItemsEditor } from './ItemsEditor';
@@ -22,6 +22,7 @@ import { PlaceFields, placeFrom, placeToTx, type PlaceValue } from './PlaceField
 import { ConfirmSheet, hasOpenSheet } from './Sheet';
 import { useStore, type PhotoChange, type TransferInput } from './StoreProvider';
 import { CategoryOptions, IconButton, Segmented, btnPrimary, btnQuiet, fieldClass, labelClass } from './ui';
+import { useBackClose } from './use-back-close';
 
 /** Isian awal untuk transfer baru. Bila salah satu sisinya kantong, tinggal akunnya yang dipilih. */
 export interface TransferDraft {
@@ -158,10 +159,10 @@ function TransactionModalInner({
       const broken = breaksPocket(wealth.transfers, editingTransfer?.id, { id: '', ...input }, today);
       if (broken) {
         const name = pocketName(pocketRef(broken));
-        const left = pocketBalances(wealth.transfers.filter((t) => t.id !== editingTransfer?.id), today).get(broken) ?? 0;
+        const left = pocketRoom(wealth.transfers.filter((t) => t.id !== editingTransfer?.id), broken, date);
         setError(
           pocketIdOf(from) === broken
-            ? `Kantong ${name} hanya berisi ${formatRupiah(left)} yang bisa diambil.`
+            ? `Kantong ${name} hanya berisi ${formatRupiah(left)} yang bisa diambil${date === today ? '' : ` pada ${formatDateId(date)}`}.`
             : `Sebagian uang ini sudah diambil dari kantong ${name}, jadi isinya akan minus.`
         );
         return;
@@ -204,7 +205,7 @@ function TransactionModalInner({
     }
   };
 
-  /** Tersentuh di luar form tidak boleh menghilangkan yang sudah diketik */
+  /** Tersentuh di luar form atau tombol Kembali tidak boleh menghilangkan yang sudah diketik */
   const [typed, setTyped] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const leave = () => (typed ? setLeaving(true) : onClose());
@@ -212,6 +213,7 @@ function TransactionModalInner({
   useEffect(() => {
     leaveRef.current = leave;
   });
+  useBackClose(useIsPresent(), leave);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

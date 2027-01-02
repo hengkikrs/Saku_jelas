@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useIsPresent } from 'motion/react';
 import { Plus, Volume2, VolumeX } from 'lucide-react';
 import { isMuted, playCheer, primeCheer, setMuted } from '@/lib/cheer';
 import { useCapy } from '@/lib/capy';
@@ -9,6 +9,7 @@ import { formatRupiah } from '@/lib/finance-utils';
 import type { TransactionType } from '@/lib/types';
 import { Ikon, type IkonName } from './Ikon';
 import { IconButton, btnPrimary, btnSecondary } from './ui';
+import { useBackClose } from './use-back-close';
 
 export interface SavedRecord {
   icon: IkonName;
@@ -46,6 +47,7 @@ function SuccessInner({ saved, onClose, onAddMore }: SuccessDialogProps & { save
   const [stay, setStay] = useState(false);
   const okRef = useRef<HTMLButtonElement>(null);
   const capy = useCapy() ?? 'l';
+  useBackClose(useIsPresent(), onClose);
 
   useEffect(() => {
     okRef.current?.focus({ preventScroll: true });

@@ -56,6 +56,18 @@ test('isian di luar pilihan dan tanggal mustahil', () => {
   assert.deepEqual(r.missing, ['merchant', 'date']);
   const old = readAiReceipt({ ...base, date: '1999-01-02', time: 'sore' }, now)!;
   assert.deepEqual([old.date, old.time], ['2026-12-29', '14:05']);
+  const never = readAiReceipt({ ...base, date: '2026-02-31' }, now)!;
+  assert.deepEqual([never.date, never.missing], ['2026-12-29', ['date']]);
+  const clock = (time: unknown) => readAiReceipt({ ...base, time }, now)!.time;
+  assert.deepEqual(['9:05', '09.05', '19:42:10', '9:05 PM', '25:10', '9:5'].map(clock), ['09:05', '09:05', '19:42', '12:00', '12:00', '12:00']);
+});
+
+test('titik ribuan yang disalin sebagai desimal', () => {
+  const items = [{ name: 'Kopi', qty: 1, price: 12.5 }, { name: 'Roti', qty: 1, price: 15 }];
+  const r = readAiReceipt({ ...base, items, subtotal: 27.5, total: 27.5, cash: 50, change: 22.5 }, now)!;
+  assert.deepEqual([r.total, r.items.map((i) => i.price), r.confidence], [27500, [12500, 15000], 'tinggi']);
+  // Ada angka ribuan yang utuh: pecahannya hanya sisa hitungan, bukan titik ribuan
+  assert.equal(readAiReceipt({ ...base, tax: 0.4 }, now)!.total, 12500);
 });
 
 test('bukan struk atau jawaban rusak', () => {

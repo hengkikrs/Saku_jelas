@@ -25,6 +25,7 @@ import {
   emptyWealth,
   pocketIdOf,
   pocketRef,
+  plannedFor,
   readWealth,
   saveAccount as withAccount,
   type AccountInput,
@@ -38,7 +39,20 @@ import {
   type CategoryBook,
   type CategoryInput,
 } from '@/lib/categories';
-import { emptyData, hasDemo, mergeData, readBackup, withoutDemo, writeBackup, type Backup, type UserData } from '@/lib/backup';
+import {
+  emptyData,
+  hasDemo,
+  idsOf,
+  isBlank,
+  mergeData,
+  readBackup,
+  sampleIdOf,
+  withoutCopied,
+  withoutDemo,
+  writeBackup,
+  type Backup,
+  type UserData,
+} from '@/lib/backup';
 import { cleanAmount, cleanDate, cleanText, cleanTime, cleanTransaction, type TransactionInput } from '@/lib/clean';
 import { getCurrentMonthKey, getTodayDateStr } from '@/lib/finance-utils';
 import { forgetAdvice } from '@/lib/money-advice';
@@ -55,6 +69,8 @@ const LOCAL_PROFILE_KEY = 'cuanchill_profile';
 const LOCAL_WEALTH_KEY = 'cuanchill_wealth_v1_local';
 /** Salinan daftar akun pengguna Google dari versi lama aplikasi, sebelum ada `lib/sync.ts` */
 const oldWealthKey = (uid: string) => `cuanchill_wealth_v1_${uid}`;
+/** Id catatan perangkat yang sudah pernah disalin ke akun Google itu */
+const copiedKey = (uid: string) => `cuanchill_copied_${uid}`;
 const LOCAL_OWNER = 'demo-local';
 
 /** undefined: foto tidak diubah, null: dihapus, Blob: foto baru */
@@ -78,6 +94,8 @@ interface StoreContextValue extends UserData {
   syncError: string | null;
   /** Ada data contoh di antara catatan */
   demo: boolean;
+  /** Belum ada catatan, akun, anggaran, kantong, atau aset. Di akun Google baru pasti setelah isinya terbaca. */
+  blank: boolean;
   profile: UserProfile;
   saveUsername: (username: string) => Promise<void>;
   /** Akun, transfer, dan aset ikut tersimpan di akun Google, bukan hanya di perangkat ini */
@@ -131,6 +149,7 @@ const toTransfer = (input: TransferInput, id = makeId('tf')): TransferItem => ({
   date: cleanDate(input.date) ?? getTodayDateStr(),
   time: cleanTime(input.time),
   notes: cleanText(input.notes, BLUEPRINT_LIMITS.notesMax),
+  ...(input.settles && pocketIdOf(input.to) ? { settles: true as const } : {}),
 });
 
 function sortTx(items: TransactionItem[]): TransactionItem[] {
@@ -177,6 +196,13 @@ function loadDevice(): UserData {
     wealth: readWealth(readLocal(LOCAL_WEALTH_KEY)) ?? (hasDemo(transactions) ? createSeedWealth() : emptyWealth()),
   };
 }
+
+const loadCopied = (uid: string): string[] => {
+  const saved = readLocal(copiedKey(uid));
+  return Array.isArray(saved) ? saved.map(String) : [];
+};
+/** Catatan sendiri di perangkat ini yang belum pernah disalin ke akun Google itu. */
+const loadUncopied = (uid: string): UserData => withoutCopied(withoutDemo(loadDevice()), new Set(loadCopied(uid)));
 
 /** Menyimpan bagian yang berubah saja. false bila penyimpanannya penuh atau diblokir. */
 function saveDevice(prev: UserData, next: UserData): boolean {
@@ -363,7 +389,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setView(null);
       show(emptyData());
       setProfile(fallback);
-      setDeviceIds(withoutDemo(loadDevice()).transactions.map((t) => t.id));
+      setDeviceIds(loadUncopied(user.uid).transactions.map((t) => t.id));
       void engine.start().then(() => {
         // Isinya sudah diambil alih; bila belum, kuncinya masih dibutuhkan saat dibuka berikutnya
         if (engine.view().ready && store.lasting()) window.localStorage.removeItem(oldWealthKey(user.uid));
@@ -426,12 +452,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [save, changePhoto]
   );
 
+  /** Catatan perangkat yang sudah ada di akun Google, lalu dihapus dari sana, tidak ditawarkan lagi. */
+  const markCopied = useCallback(
+    (ids: string[]) => {
+      if (!uid || ids.length === 0) return;
+      writeLocal(copiedKey(uid), [...new Set([...loadCopied(uid), ...ids])]);
+      const copied = new Set(ids);
+      setDeviceIds((prev) => prev.filter((id) => !copied.has(id)));
+    },
+    [uid]
+  );
+
   const deleteTransaction = useCallback(
     async (id: string) => {
+      if (deviceIds.includes(id)) markCopied([id]);
       await save([{ do: 'dropTransaction', id }]);
       if (photos[id]) await changePhoto(id, null);
     },
-    [save, photos, changePhoto]
+    [deviceIds, markCopied, save, photos, changePhoto]
   );
 
   /* ---------- Anggaran dan kantong ---------- */
@@ -475,7 +513,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [owner, save]
   );
 
-  const deleteGoal = useCallback((id: string, into?: string) => save([{ do: 'dropGoal', id, into }]), [save]);
+  const deleteGoal = useCallback(
+    (id: string, into?: string) =>
+      save([
+        ...plannedFor(latest.current.wealth.transfers, id, getTodayDateStr()).map((t) => ({ do: 'dropTransfer' as const, id: t.id })),
+        { do: 'dropGoal', id, into },
+      ]),
+    [save]
+  );
 
   /* ---------- Akun, transfer, aset, kategori ---------- */
 
@@ -495,7 +540,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const saveTransfer = useCallback(
     (input: TransferInput, id?: string, settles = false) => {
-      const item = toTransfer(input, id);
+      const old = latest.current.wealth.transfers.find((t) => t.id === id);
+      const item = toTransfer({ ...input, settles: settles || (old?.settles && old.to === input.to) || undefined }, id);
       const goal = settles && pocketIdOf(item.to);
       void save([
         { do: 'putTransfer', item },
@@ -505,7 +551,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [save]
   );
 
-  const deleteTransfer = useCallback((id: string) => void save([{ do: 'dropTransfer', id }]), [save]);
+  const deleteTransfer = useCallback(
+    (id: string) => {
+      const old = latest.current.wealth.transfers.find((t) => t.id === id);
+      const goal = old?.settles && pocketIdOf(old.to);
+      // Uangnya ada di kantong sebelum akun asalnya dicatat, jadi tetap di sana
+      void save([
+        { do: 'dropTransfer', id },
+        ...(goal ? [{ do: 'fillGoal' as const, id: goal, amount: old.amount }] : []),
+      ]);
+    },
+    [save]
+  );
 
   const saveCategory = useCallback(
     (id: Category, input: CategoryInput) => {
@@ -542,11 +599,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const replaceAll = useCallback(
     async (next: UserData, wealth: 'merge' | 'replace') => {
       const prev = latest.current;
-      await save(diffData(prev, next, wealth));
       const kept = new Set(next.transactions.map((t) => t.id));
+      markCopied(prev.transactions.filter((t) => !kept.has(t.id) && deviceIds.includes(t.id)).map((t) => t.id));
+      await save(diffData(prev, next, wealth));
       for (const t of prev.transactions) if (!kept.has(t.id) && photos[t.id]) await changePhoto(t.id, null);
     },
-    [photos, changePhoto, save]
+    [deviceIds, markCopied, photos, changePhoto, save]
   );
 
   const resetData = useCallback(
@@ -591,19 +649,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const importBackup = useCallback(
     async (backup: Backup, how: 'merge' | 'replace') => {
       const now = latest.current;
-      const known = new Set(how === 'merge' ? now.transactions.map((t) => t.id) : []);
       const { transactions, budgets, goals, wealth } = backup;
       await replaceAll(how === 'merge' ? mergeData(now, backup) : { transactions, budgets, goals, wealth }, how);
+      // Fotonya tidak ikut tersinkron, jadi catatan yang sudah ada pun bisa kehilangan fotonya
       for (const { id } of backup.transactions) {
-        if (backup.photos[id] && !known.has(id)) await changePhoto(id, urlToPhoto(backup.photos[id]));
+        if (backup.photos[id] && (how === 'replace' || !photos[id])) await changePhoto(id, urlToPhoto(backup.photos[id]));
       }
     },
-    [replaceAll, changePhoto]
+    [replaceAll, photos, changePhoto]
   );
 
   const copyDeviceData = useCallback(async () => {
     if (!uid) return;
-    const own = withoutDemo(loadDevice());
+    const own = loadUncopied(uid);
     const mine = <T extends { ownerId: string }>(items: T[]) => items.map((item) => ({ ...item, ownerId: uid }));
     await replaceAll(
       mergeData(latest.current, {
@@ -614,7 +672,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }),
       'merge'
     );
-  }, [uid, replaceAll]);
+    for (const { id } of own.transactions) {
+      const sample = sampleIdOf(id);
+      const url = sample && photos[sample] && !photos[id] ? await photoToUrl(sample) : null;
+      if (url) await changePhoto(id, urlToPhoto(url));
+    }
+    markCopied(idsOf(own));
+  }, [uid, replaceAll, photos, changePhoto, markCopied]);
 
   const syncText = view && syncMessage(view);
   const syncError = error ?? (syncText === dismissed ? null : syncText);
@@ -626,13 +690,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const pending = view?.pending ?? 0;
   const syncProblem = view?.problem ?? null;
   const demo = useMemo(() => hasDemo(transactions), [transactions]);
+  // Sebelum isi akun Google terbaca, daftar yang kosong belum tentu kosong
+  const known = !uid || view?.ready === true;
+  const blank = known && isBlank(data);
   const categories = useMemo(() => categoryBook(wealth.categories), [wealth.categories]);
   const shownTransactions = useMemo(() => withCurrentCategory(transactions, categories), [transactions, categories]);
   const shownBudgets = useMemo(() => activeBudgets(budgets, categories), [budgets, categories]);
   const deviceCount = useMemo(() => {
-    const known = new Set(transactions.map((t) => t.id));
-    return deviceIds.filter((id) => !known.has(id)).length;
-  }, [deviceIds, transactions]);
+    if (!known) return 0;
+    const ids = new Set(transactions.map((t) => t.id));
+    return deviceIds.filter((id) => !ids.has(id)).length;
+  }, [known, deviceIds, transactions]);
 
   const value = useMemo<StoreContextValue>(
     () => ({
@@ -648,6 +716,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       goals,
       wealth,
       demo,
+      blank,
       profile,
       saveUsername,
       wealthSynced,
@@ -688,6 +757,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       goals,
       wealth,
       demo,
+      blank,
       profile,
       saveUsername,
       wealthSynced,

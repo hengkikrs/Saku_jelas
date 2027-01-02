@@ -6,6 +6,7 @@ import { formatDateRange, getTodayDateStr, periodRange } from '@/lib/finance-uti
 import type { PeriodFilter } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { btnPrimary, fieldClass } from './ui';
+import { useBackClose } from './use-back-close';
 
 const PRESETS = [
   { id: '1d', label: '1 hari' },
@@ -21,6 +22,7 @@ export function PeriodPicker({ value, onChange }: { value: PeriodFilter; onChang
   const id = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  useBackClose(open, () => setOpen(false));
 
   useEffect(() => {
     if (!open) return;

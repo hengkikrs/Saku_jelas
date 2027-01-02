@@ -675,7 +675,8 @@ export function OcrScannerView({
                   key={`${ocrResult.merchant}-${ocrResult.date}-${ocrResult.time}`}
                   value={place}
                   onChange={setPlace}
-                  auto={!place.online}
+                  // Struk lama biasanya dipindai di tempat lain, jadi lokasi HP sekarang bukan lokasi belanjanya
+                  auto={!place.online && !ocrResult.missing.includes('date') && ocrResult.date === getTodayDateStr()}
                   disabled={scanning}
                 />
               )}

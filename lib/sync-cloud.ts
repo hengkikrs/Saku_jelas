@@ -30,7 +30,7 @@ import { budgetCategory, cloudCategory } from './categories';
 import { cleanTransaction } from './clean';
 import { getCurrentMonthKey, getTodayDateStr } from './finance-utils';
 import { app } from './firebase';
-import { decodeLocation, encodeLocation } from './geo';
+import { decodeLocation, decodeNotes, encodeLocation, encodeNotes } from './geo';
 import { CloudError, type Cloud, type CloudProblem, type CloudProfile } from './sync';
 import { KINDS, noDocs, readHead, writeHead, type DocWrite, type Docs, type Kind } from './sync-data';
 import type { BudgetItem, GoalItem, TransactionItem } from './types';
@@ -42,21 +42,24 @@ if (process.env.NEXT_PUBLIC_FIREBASE_EMULATOR) connectFirestoreEmulator(db, '127
 
 /* ---------- Bentuk dokumen, sama dengan firestore.rules ---------- */
 
-const txFields = (t: TransactionItem) => ({
-  title: t.title,
-  merchant: t.merchant,
-  type: t.type,
-  amount: t.amount,
-  category: cloudCategory(t.category).category,
-  paymentMethod: t.paymentMethod,
-  location: encodeLocation(t.location, t.lat, t.lng, t.region, t.accountId, cloudCategory(t.category).own),
-  district: t.district,
-  date: t.date,
-  time: t.time,
-  notes: t.notes,
-  receiptSource: t.receiptSource,
-  itemsSummary: t.itemsSummary,
-});
+const txFields = (t: TransactionItem) => {
+  const location = encodeLocation(t.location, t.lat, t.lng, t.region, t.accountId, cloudCategory(t.category).own);
+  return {
+    title: t.title,
+    merchant: t.merchant,
+    type: t.type,
+    amount: t.amount,
+    category: cloudCategory(t.category).category,
+    paymentMethod: t.paymentMethod,
+    location,
+    district: t.district,
+    date: t.date,
+    time: t.time,
+    notes: encodeNotes(t.notes, t.location, location),
+    receiptSource: t.receiptSource,
+    itemsSummary: t.itemsSummary,
+  };
+};
 const budgetFields = (b: BudgetItem) => ({
   category: cloudCategory(b.category).category,
   limitAmount: b.limitAmount,
@@ -75,8 +78,9 @@ const read: { [K in Kind]: (d: Snap, uid: string) => Docs[K][number] } = {
   transactions: (d, uid) => {
     const raw = d.data();
     const { category = raw.category, ...place } = decodeLocation(String(raw.location ?? ''));
+    const text = decodeNotes(String(raw.notes ?? ''), place.location);
     // Kategori yang diganti lewat versi lama aplikasi lebih baru daripada titipannya
-    return cleanTransaction(d.id, uid, { ...raw, ...place, category: raw.category === 'Lainnya' ? category : raw.category });
+    return cleanTransaction(d.id, uid, { ...raw, ...place, ...text, category: raw.category === 'Lainnya' ? category : raw.category });
   },
   budgets: (d, uid) => ({
     id: d.id,

@@ -110,7 +110,7 @@ test('CSV memuat akun dan transfer', () => {
   const csv = buildTransactionsCsv(list.slice(0, 2), { ...wealth, goals: [] }, wealth.transfers).split('\n');
   assert.equal(csv.length, 4);
   assert.match(csv[1], /"BRI"/);
-  assert.match(csv[3], /"Transfer","Transfer antar akun","BRI ke Cash"/);
+  assert.match(csv[3], /"Transfer";"Transfer antar akun";"BRI ke Cash"/);
 });
 
 test('cadangan bolak-balik utuh dan berkas asing ditolak', () => {
